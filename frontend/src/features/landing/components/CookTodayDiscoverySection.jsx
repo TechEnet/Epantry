@@ -297,13 +297,19 @@ export default function CookTodayDiscoverySection({ recipes = [], selectedDiet =
     .filter((value) => value && !GENERIC_CUISINES.has(clean(value))))]
     .sort((a, b) => a.localeCompare(b)), [eligible])
 
+  // Keep the existing general browse fallback without calling it seasonal.
+  const hasSeasonalRecipes = useMemo(() => getSmartRecipes(
+    eligible.filter((recipe) => recipe.kind === 'meal'),
+    { mode: 'seasonal', limit: 1 },
+  ).matched, [eligible])
+
   const { shownRecipes } = useMemo(() => {
     if (activeDestination === 'cook') {
       const meals = eligible.filter((recipe) => recipe.kind === 'meal')
       if (curation !== 'meal') {
         const result = getSmartRecipes(meals, { mode: curation, meal: mealType, limit: 36 })
         // An empty curated collection is never presented as currently seasonal.
-        // Fall back visibly to ordinary eligible meals without a false label.
+        // The filter is labelled All recipes when no live collection exists.
         return { shownRecipes: result.matched ? result.items : meals, isFallback: !result.matched }
       }
       // Meal tabs are strict: when none match, show the empty state instead
@@ -763,6 +769,64 @@ export default function CookTodayDiscoverySection({ recipes = [], selectedDiet =
           .epantry-cook-gallery { padding-inline:12px; }
           .epantry-cook-gallery-toolbar { gap:11px; }
         }
+        /* Cook Today only: equal-height, fully readable recipe tiles.
+           Keep the shared World / Desserts / Drinks designs unchanged. */
+        .epantry-cook-discovery[data-destination="cook"] .epantry-todays-recipe-card {
+          box-sizing:border-box;
+          flex:0 0 calc((100% - 3 * var(--ep-cook-rail-gap)) / 4);
+          width:calc((100% - 3 * var(--ep-cook-rail-gap)) / 4);
+          height:auto; min-height:0; max-height:none;
+          padding:0; border-radius:12px;
+          border:1px solid #D7DDCF; background:#F7F6F2;
+          box-shadow:none;
+        }
+        .epantry-cook-discovery[data-destination="cook"] .epantry-todays-recipe-card:hover {
+          border-color:#C56C42; box-shadow:0 8px 20px rgba(23,63,53,.09);
+        }
+        .epantry-cook-discovery[data-destination="cook"] .epantry-cook-card-media {
+          flex:0 0 auto; height:auto; min-height:0; aspect-ratio:16 / 10;
+          border-bottom:0;
+        }
+        .epantry-cook-discovery[data-destination="cook"] .epantry-cook-time {
+          bottom:10px; left:10px; max-width:calc(100% - 20px);
+          background:#F7F6F2; color:#173F35; border:0;
+          border-radius:5px; padding:6px 9px; font-size:12px;
+        }
+        .epantry-cook-discovery[data-destination="cook"] .epantry-cook-card-body {
+          flex:1 0 auto; min-height:0; min-width:0; padding:13px 14px 0;
+          gap:13px;
+        }
+        .epantry-cook-discovery[data-destination="cook"] .epantry-cook-card-title {
+          display:block; -webkit-line-clamp:unset; max-height:none; height:auto;
+          overflow:visible; overflow-wrap:anywhere; white-space:normal;
+          font-size:18px !important; line-height:1.35 !important;
+          font-weight:750; letter-spacing:-.025em; color:#202421;
+        }
+        .epantry-cook-discovery[data-destination="cook"] .epantry-cook-card-footer {
+          min-height:44px; margin: auto -14px 0; padding:8px 14px;
+          background:#D7DDCF; border-top:1px solid #D7DDCF;
+          color:#173F35; font-size:13px;
+        }
+        .epantry-cook-discovery[data-destination="cook"] .epantry-cook-card-arrow {
+          flex:0 0 30px; border-radius:7px; background:#C56C42; color:#202421;
+        }
+        .epantry-cook-discovery[data-destination="cook"] .epantry-todays-recipe-card:hover .epantry-cook-card-arrow {
+          background:#173F35; color:#F7F6F2;
+        }
+        @media (max-width:1023px) {
+          .epantry-cook-discovery[data-destination="cook"] .epantry-todays-recipe-card {
+            flex-basis:calc((100% - var(--ep-cook-rail-gap)) / 2);
+            width:calc((100% - var(--ep-cook-rail-gap)) / 2);
+          }
+        }
+        @media (max-width:540px) {
+          .epantry-cook-discovery[data-destination="cook"] .epantry-todays-recipe-card {
+            flex-basis:100%; width:100%;
+          }
+          .epantry-cook-discovery[data-destination="cook"] .epantry-cook-card-title {
+            font-size:17px !important; line-height:1.35 !important;
+          }
+        }
         @media (prefers-reduced-motion:reduce) {
           .epantry-cook-discovery .epantry-cook-destination,
           .epantry-cook-discovery .epantry-todays-recipe-card,
@@ -857,17 +921,13 @@ export default function CookTodayDiscoverySection({ recipes = [], selectedDiet =
                 <span className="mr-1 text-[12px] font-semibold text-[#526B5B]">Discover</span>
                 {[
                   { id: 'meal', label: 'By meal' },
-                  { id: 'seasonal', label: 'In season' },
-                  { id: 'editorial', label: 'Editor picks' },
+                  { id: 'seasonal', label: hasSeasonalRecipes ? 'In season' : 'All recipes' },
                 ].map((option) => (
                   <button key={option.id} type="button" aria-pressed={curation === option.id}
                     onClick={() => setCuration(option.id)}
                     className={`focus-ring min-h-9 rounded-full border px-3 py-1.5 text-[13px] font-semibold transition ${curation === option.id ? 'border-[#173F35] bg-[#173F35] text-white' : 'border-[#D7E0D5] bg-white text-[#173F35] hover:bg-[#E7EEE5]'}`}
                   >{option.label}</button>
                 ))}
-                {curation !== 'meal' && !getSmartRecipes(eligible.filter((r) => r.kind === 'meal'), { mode: curation, limit: 1 }).matched && (
-                  <span className="text-[12px] text-[#526B5B]">No live {curation === 'seasonal' ? 'seasonal' : 'editorial'} collection yet. Showing available recipes.</span>
-                )}
               </div>
             )}
 

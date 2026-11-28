@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { ArrowRight } from 'lucide-react'
-import { Link, useNavigate } from 'react-router-dom'
+import { Link } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import { useLandingFeaturedQuery } from '../hooks/useLandingFeaturedQuery'
 import BookmarkButton from '../../bookmarks/components/BookmarkButton'
@@ -18,6 +18,32 @@ function approvedProductDiet(intelligence) {
   const veg = eligible.some((key) => key === 'vegetarian' || key === 'vegan')
   const nonveg = eligible.some((key) => key === 'non_vegetarian' || key === 'eggitarian' || key === 'eggetarian')
   return veg === nonveg ? null : (veg ? 'veg' : 'nonveg')
+}
+
+// Host-declared dietary choices are displayed as declarations, not inferred
+// from a product name or treated as verified Food Intelligence outcomes.
+function landingDeclaredDiet(value) {
+  const key = String(value || '').trim().toLowerCase().replace(/[\s-]+/g, '_')
+  if (['vegetarian', 'vegan', 'veg'].includes(key)) return 'veg'
+  if (['non_vegetarian', 'nonveg', 'non_veg'].includes(key)) return 'nonveg'
+  return null
+}
+
+function landingGroceryPrice(value, currency = 'INR') {
+  if (value == null || (typeof value !== 'number' && typeof value !== 'string') || String(value).trim() === '') return ''
+  const amount = Number(value)
+  if (!Number.isFinite(amount) || amount < 0) return ''
+  try {
+    return new Intl.NumberFormat('en-IN', { style: 'currency', currency: currency || 'INR', minimumFractionDigits: 0, maximumFractionDigits: 2 }).format(amount)
+  } catch { return '' }
+}
+
+// A reference price is shown only when both approved amounts are valid
+// and the selling price is genuinely lower. Never invent a discount.
+function landingGroceryListPrice(listPrice, salePrice, currency) {
+  const list = landingGroceryPrice(listPrice, currency)
+  const sale = landingGroceryPrice(salePrice, currency)
+  return list && sale && list !== sale && Number(listPrice) > Number(salePrice) ? list : ''
 }
 
 // Convert additional published catalog browse results into the same existing
@@ -112,7 +138,6 @@ function getExplicitLandingBrands(catalogBrands, approvedHostItems) {
 }
 
 export default function FeaturedContentSection({ selectedDiet = 'veg', verifiedRecipes = [] }) {
-  const navigate = useNavigate()
   const [selectedBrandFilter, setSelectedBrandFilter] = useState('all')
   const { data, isLoading, isError, error } = useLandingFeaturedQuery()
 
@@ -150,7 +175,7 @@ export default function FeaturedContentSection({ selectedDiet = 'veg', verifiedR
         results.forEach((result, offset) => {
           if (result.status !== 'fulfilled') return
           const diet = approvedProductDiet(result.value)
-          if (diet && grouped[diet].length < 8) grouped[diet].push(batch[offset])
+          if (diet && grouped[diet].length < 8) grouped[diet].push({ ...batch[offset], cardDiet: diet })
         })
         if (grouped.veg.length >= 8 && grouped.nonveg.length >= 8) break
       }
@@ -181,6 +206,11 @@ export default function FeaturedContentSection({ selectedDiet = 'veg', verifiedR
           brand: item.brandName || item.host?.name || '',
           quantity: item.packQuantity ?? null,
           unit: item.packUnit || '',
+          price: item.offer?.declaredPrice ?? null,
+          listPrice: item.offer?.declaredListPrice ?? null,
+          currency: item.offer?.currency || 'INR',
+          cardDiet: landingDeclaredDiet(item.dietary),
+          declaredCardDiet: true,
         }))
     },
   })
@@ -221,19 +251,10 @@ export default function FeaturedContentSection({ selectedDiet = 'veg', verifiedR
   const brandFilterGroups = buildBrandFilterGroups(brands)
   const visibleBrands = getVisibleBrands({ brands, brandFilterGroups, selectedBrandFilter })
 
-  // Preserve the existing Featured Grocery action until cart checkout is entered
-  // from the full product page. Do not invent a cart state on the landing page.
-  const handleAddToCart = (product) => {
-    const path = product?.path || (product?.slug
-      ? `/grocery/product/${encodeURIComponent(product.slug)}` : '/grocery')
-    navigate(path)
-  }
-
   return (
     <>
       <FeaturedGroceryScrollStory
         products={grocery}
-        onAddToCart={handleAddToCart}
         emptyMessage={checkingGroceryDiet || checkingHostGroceries
           ? 'Loading approved grocery listings…'
           : `No approved grocery listings or verified ${selectedDiet === 'nonveg' ? 'Non-Veg' : 'Veg'} products are available yet.`}
@@ -268,7 +289,7 @@ const GROCERY_COLORS = {
   clay: '#C86C42',
 }
 
-function FeaturedGroceryScrollStory({ products, onAddToCart, emptyMessage }) {
+function FeaturedGroceryScrollStory({ products, emptyMessage }) {
   const items = Array.isArray(products) ? products.slice(0, 8) : []
   const grocerySectionRef = useRef(null)
   const groceryHeroRef = useRef(null)
@@ -551,9 +572,10 @@ function FeaturedGroceryScrollStory({ products, onAddToCart, emptyMessage }) {
         .ep-landing-grocery-gallery__grid {
           display: grid;
           min-height: 0;
-          overflow: hidden;
+          overflow-x: hidden;
+          overflow-y: auto;
           grid-template-columns: repeat(4,minmax(0,1fr));
-          grid-template-rows: repeat(2,minmax(0,1fr));
+          grid-template-rows: repeat(2,minmax(min-content,1fr));
           align-items: stretch;
           gap: clamp(10px,1.3svh,16px) clamp(12px,1.6vw,22px);
         }
@@ -565,22 +587,24 @@ function FeaturedGroceryScrollStory({ products, onAddToCart, emptyMessage }) {
           min-height: 0;
           overflow: hidden;
           flex-direction: column;
-          border: 1px solid rgba(23,63,53,.16);
-          border-radius: 16px;
+          padding: 0;
+          border: 1px solid rgba(23,63,53,.20);
+          border-radius: 10px;
           background: ${GROCERY_COLORS.porcelain} !important;
           color: ${GROCERY_COLORS.charcoal} !important;
           transition: transform 240ms ease, box-shadow 240ms ease, border-color 240ms ease;
         }
         .ep-landing-grocery-card > .ep-featured-bookmark {
           position: absolute !important;
-          top: 12px;
-          right: 12px;
+          top: 16px;
+          left: 16px;
+          right: auto;
           z-index: 12;
         }
         .ep-landing-grocery-card:hover {
-          transform: translateY(-4px);
-          border-color: ${GROCERY_COLORS.forest};
-          box-shadow: 0 12px 24px rgba(32,36,33,.10);
+          transform: translateY(-2px);
+          border-color: ${GROCERY_COLORS.clay};
+          box-shadow: 0 6px 18px rgba(32,36,33,.10);
         }
         .ep-landing-grocery-card__main {
           display: flex;
@@ -594,24 +618,23 @@ function FeaturedGroceryScrollStory({ products, onAddToCart, emptyMessage }) {
         .ep-landing-grocery-card__image-wrap {
           position: relative;
           display: grid;
-          width: 100%;
-          height: auto;
-          min-height: 0;
-          flex: 1 1 auto;
+          min-width: 0;
+          min-height: 76px;
+          margin: 9px 9px 0;
+          flex: 1 1 0;
           place-items: center;
           overflow: hidden;
-          border: 0;
-          border-bottom: 1px solid rgba(23,63,53,.12);
-          border-radius: 0;
-          background: ${GROCERY_COLORS.porcelain} !important;
+          border-radius: 5px;
+          background: #fff !important;
         }
         .ep-landing-grocery-card__image {
+          position: absolute;
+          inset: 7px;
           display: block;
-          width: calc(100% - 32px);
-          height: calc(100% - 28px);
-          max-width: 100%;
-          max-height: 100%;
-          min-height: 0;
+          width: calc(100% - 14px);
+          height: calc(100% - 14px);
+          max-width: none;
+          max-height: none;
           padding: 0;
           object-fit: contain;
           object-position: center;
@@ -628,77 +651,72 @@ function FeaturedGroceryScrollStory({ products, onAddToCart, emptyMessage }) {
         }
         .ep-landing-grocery-card__text {
           display: flex;
-          min-height: 0;
+          min-width: 0;
           flex: 0 0 auto;
           flex-direction: column;
-          gap: clamp(1px,.35svh,5px);
-          padding: clamp(7px,.75svh,12px) 14px clamp(3px,.5svh,7px);
+          gap: 3px;
+          padding: 9px 13px 10px;
         }
-        .ep-landing-grocery-card__category {
-          display: block;
-          overflow: hidden;
-          color: ${GROCERY_COLORS.forest} !important;
-          font-size: 13px;
-          font-weight: 750;
-          line-height: 19px;
-          letter-spacing: .02em;
-          text-overflow: ellipsis;
-          white-space: nowrap;
+        .ep-landing-grocery-card__diet {
+          position: absolute;
+          top: 7px;
+          right: 7px;
+          z-index: 3;
+          display: grid;
+          width: 25px;
+          height: 25px;
+          place-items: center;
+          border-radius: 3px;
+          background: #fff;
         }
+        .ep-landing-grocery-card__diet svg { display: block; width: 20px; height: 20px; }
         .ep-landing-grocery-card__name {
-          display: -webkit-box;
-          overflow: hidden;
-          -webkit-box-orient: vertical;
-          -webkit-line-clamp: 2;
+          display: block;
           color: ${GROCERY_COLORS.charcoal} !important;
-          font-size: clamp(16px,1.35vw,19px);
-          font-weight: 750;
-          line-height: 1.3;
-          letter-spacing: -.02em;
+          font-size: clamp(15px,1.24vw,19px);
+          font-weight: 700;
+          line-height: 1.25;
+          letter-spacing: -.015em;
+          overflow-wrap: anywhere;
         }
         .ep-landing-grocery-card__extra {
           display: block;
-          overflow: hidden;
-          color: ${GROCERY_COLORS.forest} !important;
+          color: #4F6259 !important;
           font-size: 13px;
-          line-height: 19px;
-          text-overflow: ellipsis;
-          white-space: nowrap;
+          line-height: 1.25;
+          overflow-wrap: anywhere;
         }
-        .ep-landing-grocery-card__action {
+        .ep-landing-grocery-card__meta {
           display: flex;
-          min-height: 44px;
+          min-width: 0;
+          min-height: 43px;
           flex: 0 0 auto;
-          align-items: center;
-          justify-content: space-between;
-          gap: 8px;
-          margin: 0 14px clamp(3px,.5svh,7px);
-          padding: 3px 0 0;
-          border: 0;
-          border-top: 1px solid rgba(23,63,53,.23);
-          border-radius: 0;
-          background: transparent !important;
+          align-items: baseline;
+          align-content: center;
+          flex-wrap: wrap;
+          gap: 2px 9px;
+          padding: 9px 13px;
+          border-left: 4px solid ${GROCERY_COLORS.clay};
+          background: #F0DED2 !important;
+          font-variant-numeric: tabular-nums;
+        }
+        .ep-landing-grocery-card__list-price {
+          color: #64564E !important;
+          font-size: 14px;
+          font-weight: 500;
+          line-height: 1.2;
+          text-decoration: line-through;
+          text-decoration-thickness: 1px;
+          overflow-wrap: anywhere;
+        }
+        .ep-landing-grocery-card__price {
           color: ${GROCERY_COLORS.forest} !important;
-          font-size: 15px;
+          font-size: clamp(19px,1.65vw,25px);
           font-weight: 750;
-          line-height: 20px;
-          text-align: left;
-          cursor: pointer;
+          line-height: 1.12;
+          overflow-wrap: anywhere;
         }
-        .ep-landing-grocery-card__action-icon {
-          display: grid;
-          width: clamp(27px,3.6svh,36px);
-          height: clamp(27px,3.6svh,36px);
-          flex-shrink: 0;
-          place-items: center;
-          border-radius: 50%;
-          background: ${GROCERY_COLORS.forest} !important;
-          color: ${GROCERY_COLORS.porcelain} !important;
-          transition: transform 220ms ease;
-        }
-        .ep-landing-grocery-card__action:hover .ep-landing-grocery-card__action-icon {
-          transform: translateX(3px);
-        }
+        .ep-landing-grocery-card__price--missing { font-size: 13px; font-weight: 600; }
         .ep-landing-grocery-gallery :is(a,button):focus-visible {
           outline: 3px solid ${GROCERY_COLORS.clay};
           outline-offset: 2px;
@@ -748,20 +766,22 @@ function FeaturedGroceryScrollStory({ products, onAddToCart, emptyMessage }) {
           .ep-landing-grocery-gallery__link svg { width: 15px; }
           .ep-landing-grocery-gallery__grid {
             grid-template-columns: repeat(2,minmax(0,1fr));
-            grid-template-rows: repeat(2,minmax(0,1fr));
+            grid-template-rows: repeat(2,minmax(min-content,1fr));
             gap: clamp(7px,1.1svh,11px) 9px;
           }
           .ep-landing-grocery-card:nth-child(n+5) { display: none; }
-          .ep-landing-grocery-card { border-radius: 12px; }
-          .ep-landing-grocery-card > .ep-featured-bookmark { top:7px; right:7px; width:34px; height:34px; }
-          .ep-landing-grocery-card__image-wrap { height: auto; min-height: 0; flex: 1 1 auto; }
-          .ep-landing-grocery-card__category { font-size: 12px; line-height: 17px; }
-          .ep-landing-grocery-card__text { padding: clamp(5px,.7svh,9px) 9px 2px; gap: 2px; }
-          .ep-landing-grocery-card__name { font-size: 14px; line-height: 18px; }
-          .ep-landing-grocery-card__extra { font-size: 12px; line-height: 16px; }
-          .ep-landing-grocery-card__action { min-height: 44px; margin: 0 9px 3px; font-size: 13px; }
-          .ep-landing-grocery-card__action-icon { width: 29px; height: 29px; }
-          .ep-landing-grocery-card__action-icon svg { width: 16px; }
+          .ep-landing-grocery-card { border-radius: 8px; padding: 0; }
+          .ep-landing-grocery-card > .ep-featured-bookmark { top:10px; left:10px; right:auto; width:34px; height:34px; }
+          .ep-landing-grocery-card__image-wrap { min-height: 66px; margin: 5px 5px 0; flex: 1 1 0; }
+          .ep-landing-grocery-card__image { inset: 4px; width: calc(100% - 8px); height: calc(100% - 8px); }
+          .ep-landing-grocery-card__text { padding: 7px 9px; gap: 3px; }
+          .ep-landing-grocery-card__diet { top: 5px; right: 5px; }
+          .ep-landing-grocery-card__meta { padding: 7px 8px; min-height: 35px; gap: 2px 6px; border-left-width: 3px; }
+          .ep-landing-grocery-card__list-price { font-size: 12.5px; }
+          .ep-landing-grocery-card__price { font-size: 19px; }
+          .ep-landing-grocery-card__price--missing { font-size: 12px; }
+          .ep-landing-grocery-card__name { font-size: 15px; line-height: 1.25; }
+          .ep-landing-grocery-card__extra { font-size: 12.5px; line-height: 1.25; }
         }
         @media (max-width:380px) {
           .ep-landing-grocery-gallery { padding: clamp(61px,8.5svh,76px) 9px 8px; gap: 6px; }
@@ -775,22 +795,19 @@ function FeaturedGroceryScrollStory({ products, onAddToCart, emptyMessage }) {
           .ep-landing-grocery-gallery__eyebrow { margin-bottom: 1px; }
           .ep-landing-grocery-gallery__link { min-height: 40px; padding-top: 6px; padding-bottom: 6px; }
           .ep-landing-grocery-gallery__grid { gap: 7px 10px; }
-          .ep-landing-grocery-card__text { padding-top: 5px; padding-bottom: 1px; gap: 1px; }
-          .ep-landing-grocery-card__name { font-size: 14px; line-height: 1.2; }
-          .ep-landing-grocery-card__action { min-height: 44px; }
+          .ep-landing-grocery-card__text { padding-top: 6px; padding-bottom: 6px; gap: 2px; }
+          .ep-landing-grocery-card__name { font-size: 15px; line-height: 1.25; }
+          .ep-landing-grocery-card__meta { min-height: 35px; padding-top: 6px; padding-bottom: 6px; }
         }
         @media (max-width:767px) and (max-height:740px) {
           .ep-landing-grocery-gallery { padding-top: 58px; }
           .ep-landing-grocery-gallery__heading { font-size: 23px !important; }
           .ep-landing-grocery-gallery__link { min-height: 38px; }
-          .ep-landing-grocery-card__category { line-height: 15px; }
           .ep-landing-grocery-card__extra { line-height: 15px; }
-          .ep-landing-grocery-card__action { min-height: 44px; }
         }
         @media (prefers-reduced-motion:reduce) {
           .ep-landing-grocery-card,
           .ep-landing-grocery-card__image,
-          .ep-landing-grocery-card__action-icon,
           .ep-landing-grocery-gallery__link { transition: none; }
         }
       `}</style>
@@ -824,9 +841,6 @@ function FeaturedGroceryScrollStory({ products, onAddToCart, emptyMessage }) {
           <div>
             <span className="ep-landing-grocery-gallery__eyebrow">Featured grocery</span>
             <h2 id="ep-landing-grocery-title" className="ep-landing-grocery-gallery__heading">Find something good.</h2>
-            {items.some((item) => item.isHostPreview) && (
-              <p className="mt-1 text-sm text-[#526257]">Host-approved listings are for discovery. Dietary status and marketplace availability are not verified.</p>
-            )}
           </div>
           <Link className="ep-landing-grocery-gallery__link" to="/grocery">
             Explore Grocery <ArrowRight size={17} aria-hidden="true" />
@@ -848,7 +862,10 @@ function FeaturedGroceryScrollStory({ products, onAddToCart, emptyMessage }) {
                 product?.quantity != null ? String(product.quantity) : '',
                 product?.unit || '',
               ].filter(Boolean).join(' ')
-              const detail = [product?.brand, pack].filter(Boolean).join(' / ')
+              const price = landingGroceryPrice(product?.price, product?.currency)
+              const listPrice = landingGroceryListPrice(product?.listPrice, product?.price, product?.currency)
+              const diet = product?.cardDiet
+              const dietLabel = diet === 'veg' ? 'Vegetarian' : 'Non-vegetarian'
               return (
                 <article
                   key={product?.id || product?.slug || `grocery-${index}`}
@@ -868,6 +885,16 @@ function FeaturedGroceryScrollStory({ products, onAddToCart, emptyMessage }) {
                     aria-label={`View ${product?.name || 'grocery product'}`}
                   >
                     <div className="ep-landing-grocery-card__image-wrap">
+                      {(diet === 'veg' || diet === 'nonveg') && (
+                        <span className="ep-landing-grocery-card__diet" role="img"
+                          aria-label={`${dietLabel}${product?.declaredCardDiet ? ' (Host declared)' : ''}`}
+                          title={`${dietLabel}${product?.declaredCardDiet ? ' (Host declared)' : ''}`}>
+                          <svg viewBox="0 0 24 24" aria-hidden="true">
+                            <rect x="2" y="2" width="20" height="20" fill="white" stroke={diet === 'veg' ? '#16803D' : '#8B3F27'} strokeWidth="2" />
+                            {diet === 'veg' ? <circle cx="12" cy="12" r="6" fill="#16803D" /> : <path d="M12 5 L19 18 L5 18 Z" fill="#8B3F27" />}
+                          </svg>
+                        </span>
+                      )}
                       {product?.image ? (
                         <img
                           className="ep-landing-grocery-card__image"
@@ -881,37 +908,16 @@ function FeaturedGroceryScrollStory({ products, onAddToCart, emptyMessage }) {
                       )}
                     </div>
                     <div className="ep-landing-grocery-card__text">
-                      <span className="ep-landing-grocery-card__category">
-                        {product?.subCategory || 'Grocery'}
-                      </span>
                       <span className="ep-landing-grocery-card__name">{product?.name || 'Grocery product'}</span>
-                      {detail ? <span className="ep-landing-grocery-card__extra">{detail}</span> : null}
+                      {pack && <span className="ep-landing-grocery-card__extra">{pack}</span>}
+                    </div>
+                    <div className="ep-landing-grocery-card__meta"
+                      title={price && product?.isHostPreview ? 'Host-listed prices; confirm current price and delivery on product page' : undefined}>
+                      {listPrice && <del className="ep-landing-grocery-card__list-price" aria-label={`List price ${listPrice}`}>{listPrice}</del>}
+                      <span className={`ep-landing-grocery-card__price${price ? '' : ' ep-landing-grocery-card__price--missing'}`}
+                        aria-label={price ? `Selling price ${price}` : undefined}>{price || 'Check price'}</span>
                     </div>
                   </Link>
-                  {product?.isHostPreview ? (
-                    <Link
-                      to={productPath}
-                      className="ep-landing-grocery-card__action"
-                      aria-label={`View Host listing: ${product?.name || 'grocery product'}`}
-                    >
-                      <span>View listing</span>
-                      <span className="ep-landing-grocery-card__action-icon">
-                        <ArrowRight size={17} aria-hidden="true" />
-                      </span>
-                    </Link>
-                  ) : (
-                    <button
-                      type="button"
-                      className="ep-landing-grocery-card__action"
-                      onClick={() => onAddToCart(product)}
-                      aria-label={`Add ${product?.name || 'product'} to cart`}
-                    >
-                      <span>Add to cart</span>
-                      <span className="ep-landing-grocery-card__action-icon">
-                        <ArrowRight size={17} aria-hidden="true" />
-                      </span>
-                    </button>
-                  )}
                 </article>
               )
             })

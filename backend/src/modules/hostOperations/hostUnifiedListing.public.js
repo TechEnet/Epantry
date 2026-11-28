@@ -94,7 +94,11 @@ export function publicListing(record) {
       fiberG: packet.nutrition.fiberG, sugarG: packet.nutrition.sugarG, sodiumMg: packet.nutrition.sodiumMg,
     } : null,
     allergens: packet.allergens || [], dietary: packet.dietary || '',
-    offer: commercial ? { declaredPrice: packet.selling?.salePrice ?? null, currency: 'INR', purchasable: false } : null,
+    offer: commercial ? {
+      declaredPrice: packet.selling?.salePrice ?? null,
+      ...(approved.type === 'grocery' ? { declaredListPrice: packet.selling?.listPrice ?? null } : {}),
+      currency: 'INR', purchasable: false,
+    } : null,
     foodEvidenceStatus: 'host_declared_unverified',
     approvedAt: record.approvedAt,
   }

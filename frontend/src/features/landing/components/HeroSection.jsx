@@ -714,7 +714,7 @@ export default function HeroSection({ selectedDiet = 'veg', onDietChange, onCata
             margin-top: 8px; font-size: clamp(30px,8.2vw,43px) !important;
             line-height: 1.03 !important;
           }
-          .epantry-hero-intro { margin-top: 9px; font-size: 12.7px; line-height: 1.42; max-width: 370px; }
+          .epantry-hero-intro { display: none !important; }
           .epantry-hero-search { margin-top: 12px; max-width: none; }
           .epantry-hero-search-field { min-height: 44px; padding: 3px 4px 3px 10px; gap: 6px; border-radius: 9px; }
           .epantry-hero-search-input { font-size: 12.5px; padding: 6px 0; }
@@ -724,18 +724,29 @@ export default function HeroSection({ selectedDiet = 'veg', onDietChange, onCata
           .epantry-hero-feature-column { display: grid; grid-template-rows: minmax(0,1fr) 119px; min-height: 0; height: 100%; gap: 7px; }
           .epantry-hero-visual { min-height: 0; height: 100% !important; max-height: none; width: 100%; border-radius: 7px !important; }
           .epantry-hero-feature-card {
-            left: 8px; right: 8px; bottom: 8px; width: auto;
-            padding: 9px 10px; border-radius: 8px;
+            left: 7px; right: 7px; bottom: 7px; width: auto;
+            padding: 7px 9px; border-radius: 7px;
             display: grid; grid-template-columns: minmax(0, 1fr) auto;
-            align-items: center; column-gap: 9px; row-gap: 2px;
+            align-items: center; column-gap: 8px; row-gap: 3px;
           }
-          .epantry-hero-feature-card > p:first-child { grid-column: 1; font-size: 9px; line-height: 1.15; margin: 0; }
-          .epantry-recipe-hero .epantry-hero-recipe-title { grid-column: 1; font-size: 15px !important; margin: 2px 0; }
-          .epantry-hero-feature-meta { grid-column: 1; font-size: 10px; gap: 3px 8px; margin-bottom: 0; }
+          .epantry-hero-feature-card > p:first-child {
+            grid-column: 1 / -1; grid-row: 1;
+            font-size: 9px !important; line-height: 1.1 !important; margin: 0 !important;
+          }
+          .epantry-recipe-hero .epantry-hero-recipe-title {
+            grid-column: 1 / -1; grid-row: 2; min-width: 0;
+            font-size: 14px !important; line-height: 1.15 !important;
+            margin: 0 !important; padding: 0;
+          }
+          .epantry-hero-feature-meta {
+            grid-column: 1; grid-row: 3; min-width: 0;
+            font-size: 10px; line-height: 1.2; gap: 2px 6px; margin: 0;
+          }
+          .epantry-hero-feature-meta > span { white-space: nowrap; }
           .epantry-hero-feature-action {
-            grid-column: 2; grid-row: 1 / span 3;
+            grid-column: 2; grid-row: 3;
             align-self: center; width: auto; white-space: nowrap;
-            min-height: 35px; padding: 7px 9px; font-size: 10.5px;
+            min-height: 34px; padding: 6px 8px; font-size: 10.5px; line-height: 1.15;
           }
           .epantry-hero-feature-action svg { width: 13px; height: 13px; }
           .epantry-hero-related { grid-template-columns: minmax(0,1fr) !important; grid-template-rows: repeat(2,minmax(0,1fr)); height: 119px; margin: 0 !important; gap: 6px; }
@@ -753,7 +764,6 @@ export default function HeroSection({ selectedDiet = 'veg', onDietChange, onCata
           .epantry-hero-toggle-row { flex-basis: 32px; margin-bottom: 4px !important; }
           .epantry-hero-layout { gap: 6px; }
           .epantry-recipe-hero .epantry-hero-title { font-size: clamp(27px,7.7vw,36px) !important; margin-top: 6px; }
-          .epantry-hero-intro { margin-top: 5px; font-size: 12px; line-height: 1.32; }
           .epantry-hero-search { margin-top: 8px; }
           .epantry-hero-search-field { min-height: 41px; }
           .epantry-hero-search-button { min-height: 32px; }
@@ -762,7 +772,7 @@ export default function HeroSection({ selectedDiet = 'veg', onDietChange, onCata
           .epantry-hero-related { height: 104px; gap: 4px; }
           .epantry-hero-related-slot a img { width: 36px; height: 36px; }
           .epantry-hero-related-slot .epantry-hero-slot-name { font-size: 11px; }
-          .epantry-hero-feature-card { padding: 7px 8px; column-gap: 7px; }
+          .epantry-hero-feature-card { padding: 6px 8px; column-gap: 7px; row-gap: 2px; }
           .epantry-recipe-hero .epantry-hero-recipe-title { font-size: 13px !important; }
           .epantry-hero-feature-meta { margin-bottom: 0; }
           .epantry-hero-feature-action { min-height: 29px; padding: 5px 7px; font-size: 10px; }
