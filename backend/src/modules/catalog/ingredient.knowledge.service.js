@@ -335,6 +335,38 @@ function verifiedCatalogPlace(attributes = {}) {
 // To extend coverage, add independently verifiable producer data here or
 // approve an ingredient's evidence-backed geography in the canonical catalog.
 const PRODUCTION_EVIDENCE = [
+  // Bell peppers are distinct from black pepper and hot chilli. Use only
+  // documented growing locations, not global rankings inferred from aggregate peppers.
+  {
+    names: ['bell pepper', 'bell peppers', 'sweet pepper', 'sweet peppers', 'capsicum', 'green bell pepper', 'red bell pepper', 'yellow bell pepper', 'orange bell pepper', 'bell pepper (red or yellow)', 'bell pepper (capsicum)', 'shimla mirch'],
+    description: 'Documented bell pepper production',
+    sourceUrl: 'https://www.gob.mx/senasica/documentos/bell-pepper-ready-to-arrive-in-japan',
+    places: [['Mexico', 'MEX'], ['Mexico', 'MEX', 'Sinaloa']],
+  },
+  {
+    names: ['bell pepper', 'bell peppers', 'sweet pepper', 'sweet peppers', 'capsicum', 'green bell pepper', 'red bell pepper', 'yellow bell pepper', 'orange bell pepper', 'bell pepper (red or yellow)', 'bell pepper (capsicum)', 'shimla mirch'],
+    description: 'Documented bell pepper cultivation',
+    sourceUrl: 'https://ask.ifas.ufl.edu/publication/FE1146',
+    places: [['United States', 'USA'], ['United States', 'USA', 'California'], ['United States', 'USA', 'Florida'], ['United States', 'USA', 'Georgia']],
+  },
+  {
+    names: ['bell pepper', 'bell peppers', 'sweet pepper', 'sweet peppers', 'capsicum', 'green bell pepper', 'red bell pepper', 'yellow bell pepper', 'orange bell pepper', 'bell pepper (red or yellow)', 'bell pepper (capsicum)', 'shimla mirch'],
+    description: 'Documented greenhouse sweet pepper cultivation',
+    sourceUrl: 'https://www.alberta.ca/production-of-sweet-bell-peppers',
+    places: [['Canada', 'CAN', 'Alberta']],
+  },
+  {
+    names: ['eggplant', 'eggplants', 'aubergine', 'aubergines', 'brinjal', 'eggplant (aubergine)', 'eggplant (brinjal)'],
+    description: 'Eggplant production (FAOSTAT 2024)',
+    sourceUrl: 'https://growearth.farm/explore/eggplants',
+    places: [['China', 'CHN'], ['India', 'IND'], ['Egypt', 'EGY'], ['Guinea', 'GIN'], ['Turkey', 'TUR']],
+  },
+  {
+    names: ['garlic', 'fresh garlic', 'garlic bulb', 'garlic cloves'],
+    description: 'Garlic crop production (FAOSTAT 2024)',
+    sourceUrl: 'https://growearth.farm/explore/garlic',
+    places: [['China', 'CHN'], ['India', 'IND'], ['Egypt', 'EGY'], ['Bangladesh', 'BGD'], ['South Korea', 'KOR']],
+  },
   {
     names: ['salt', 'table salt', 'sea salt', 'rock salt', 'sodium chloride'],
     description: 'Documented salt production',
@@ -398,17 +430,28 @@ const PRODUCTION_EVIDENCE = [
   },
 ]
 
+function productionName(value) {
+  // Keep ingredient identity intact; strip only an explicit trailing retail weight.
+  return norm(readableSearchName(value).replace(/(?:\s*[-–—:]\s*|\s+)\d+(?:\.\d+)?\s*(?:kg|g|gm|grams?|ml|l|litres?|liters?)\s*$/i, ''))
+}
+
 function sourcedProductionLocations(name, aliases = []) {
-  const searchNames = new Set([name, ...aliases].map(norm).filter(Boolean))
-  return PRODUCTION_EVIDENCE.filter(entry => entry.names.some(value => searchNames.has(norm(value))))
-    .flatMap(entry => entry.places.map(([country, iso3, region = '']) => ({
-      name: country,
-      iso3,
-      region,
-      imageUrl: '',
-      description: entry.description,
-      sourceUrl: entry.sourceUrl,
-    })))
+  const matches = term => PRODUCTION_EVIDENCE.filter(entry => entry.names.some(value => productionName(value) === term))
+  const primary = productionName(name)
+  let rows = primary ? matches(primary) : []
+  if (!rows.length) {
+    // Do not let generic aliases (e.g. "pepper") silently mix commodities.
+    const candidates = [...new Set(aliases.map(productionName).filter(term => term && !['pepper', 'peppers'].includes(term)))].map(matches).filter(group => group.length)
+    if (candidates.length && candidates.every(group => group.length === candidates[0].length && group.every(entry => candidates[0].includes(entry)))) rows = candidates[0]
+  }
+  return rows.flatMap(entry => entry.places.map(([country, iso3, region = '']) => ({
+    name: country,
+    iso3,
+    region,
+    imageUrl: '',
+    description: entry.description,
+    sourceUrl: entry.sourceUrl,
+  })))
 }
 
 function uniqueLocations(origin, varieties, ingredientPlace) {

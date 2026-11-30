@@ -793,289 +793,182 @@ function RecipeLocalNames({ origin }) {
   )
 }
 
+// The detail sheet uses the same public Host submission as the Recipe Guide.
+// Keep Host declarations separate from governed Food Intelligence evidence.
+function getRecipeSheetFacts(foodIntelligence, hostSubmission, hostListingMode) {
+  if (hostListingMode) {
+    const nutrition = hostSubmission?.nutrition || {}
+    const nutritionRows = [
+      ['Energy', 'energyKcal', 'kcal'], ['Protein', 'proteinG', 'g'],
+      ['Carbohydrates', 'carbohydrateG', 'g'], ['Fat', 'fatG', 'g'],
+      ['Fibre', 'fiberG', 'g'], ['Sugar', 'sugarG', 'g'], ['Sodium', 'sodiumMg', 'mg'],
+    ].filter(([, key]) => nutrition[key] !== null && nutrition[key] !== undefined &&
+      String(nutrition[key]).trim() !== '' && Number.isFinite(Number(nutrition[key])) &&
+      Number(nutrition[key]) >= 0)
+      .map(([name, key, unit]) => ({ name, key, amount: nutrition[key], unit }))
+    const allergenRows = (Array.isArray(hostSubmission?.allergens) ? hostSubmission.allergens : [])
+      .map(row => ({
+        name: recipeDetailLabel(typeof row === 'string' ? row : (row?.key || row?.name || row?.allergenKey || '')),
+        status: recipeDetailLabel(typeof row === 'string' ? 'Not declared' :
+          (row?.relationship || row?.status || row?.relationType || row?.value || 'Not declared')),
+      })).filter(row => row.name)
+    const declaredDiet = String(hostSubmission?.dietary || '').trim().toLowerCase().replace(/[\s-]+/g, '_')
+    const dietMap = {
+      vegetarian: { label: 'Vegetarian', kind: 'veg' },
+      veg: { label: 'Vegetarian', kind: 'veg' },
+      vegan: { label: 'Vegan', kind: 'veg' },
+      non_vegetarian: { label: 'Non-vegetarian', kind: 'nonveg' },
+      nonveg: { label: 'Non-vegetarian', kind: 'nonveg' },
+      non_veg: { label: 'Non-vegetarian', kind: 'nonveg' },
+      eggitarian: { label: 'Eggitarian', kind: 'nonveg' },
+      eggetarian: { label: 'Eggetarian', kind: 'nonveg' },
+    }
+    const dietaryBadge = Object.prototype.hasOwnProperty.call(dietMap, declaredDiet) ? dietMap[declaredDiet] : null
+    return {
+      nutritionRows, allergenRows, dietaryBadge,
+      nutritionBasis: typeof nutrition.basis === 'string' ? nutrition.basis.trim() : '',
+      allergenStatement: '',
+      dietaryRows: [],
+      dietaryLabel: dietaryBadge?.label || (declaredDiet && declaredDiet !== 'not_declared' ? recipeDetailLabel(declaredDiet) : ''),
+    }
+  }
+  return {
+    nutritionRows: Array.isArray(foodIntelligence?.nutrition) ? foodIntelligence.nutrition : [],
+    allergenRows: (Array.isArray(foodIntelligence?.allergens) ? foodIntelligence.allergens : []).map(row => ({
+      name: row?.name || recipeDetailLabel(row?.key) || 'Allergen',
+      status: recipeDetailLabel(row?.relationship || row?.relationType || row?.outcome || row?.evidenceState || 'Not declared'),
+    })),
+    nutritionBasis: typeof foodIntelligence?.basis === 'string' ? foodIntelligence.basis.trim() : '',
+    allergenStatement: foodIntelligence?.allergenStatement || '',
+    dietaryRows: Array.isArray(foodIntelligence?.dietary) ? foodIntelligence.dietary : [],
+    dietaryBadge: resolveRecipeDietaryBadge(foodIntelligence),
+    dietaryLabel: '',
+  }
+}
+
 function RecipeDetailsSheet({
   dish,
   recipe,
   ingredients,
   foodIntelligence,
   discoveryOrigin,
+  hostSubmission,
+  hostListingMode,
 }) {
   const recipeTimeLabels = getPublishedRecipeTimeLabels(recipe)
-  const ingredientRows =
-    Array.isArray(
-      ingredients,
-    )
-      ? ingredients
-      : []
-
-  const nutritionRows =
-    Array.isArray(
-      foodIntelligence
-        ?.nutrition,
-    )
-      ? foodIntelligence.nutrition
-      : []
-
-  const allergenRows =
-    Array.isArray(
-      foodIntelligence
-        ?.allergens,
-    )
-      ? foodIntelligence.allergens
-      : []
-
-  const dietaryRows =
-    Array.isArray(
-      foodIntelligence
-        ?.dietary,
-    )
-      ? foodIntelligence.dietary
-      : []
-
-  const dietaryBadge = resolveRecipeDietaryBadge(foodIntelligence)
+  const ingredientRows = Array.isArray(ingredients) ? ingredients : []
+  const { nutritionRows, allergenRows, dietaryRows, dietaryBadge, nutritionBasis, allergenStatement, dietaryLabel } =
+    getRecipeSheetFacts(foodIntelligence, hostSubmission, hostListingMode)
+  const metrics = [
+    ['Base servings', recipe?.baseServings ?? '—'],
+    ['Prep time', recipeTimeLabels.prep],
+    ['Cook time', recipeTimeLabels.cook],
+    ['Total time', recipeTimeLabels.total],
+    ['Difficulty', recipeDetailLabel(recipe?.difficulty) || '—'],
+    ['Cuisine', dish?.cuisine || '—'],
+    ['Course', dish?.course || '—'],
+  ]
 
   return (
-    <div className="recipe-details-sheet flex h-full min-h-0 w-full flex-col overflow-hidden bg-[#F1F4ED]">
-      <div className="recipe-details-sheet-header border-b border-[#E2CFC4] bg-[#F4E6DD] px-4 pb-4 pt-[60px] text-[#173F35] sm:px-6 sm:py-6">
-        <p className="text-[13px] font-semibold uppercase tracking-[0.09em] text-[#965C40] sm:text-[13px] sm:tracking-[0.12em]">
-          EPANTRY · Recipe details sheet
-        </p>
-        <div className="mt-1 flex items-start justify-between gap-2 sm:block">
-          <h2 className="min-w-0 text-[24px] font-semibold leading-[1.2] sm:mt-2 sm:text-[32px]">
-            {dish?.name ||
-              recipe?.title ||
-              'Recipe'}
-          </h2>
-          {dietaryBadge ? (
-            <span
-              className={[
-                'shrink-0 rounded-full border px-2 py-1 text-[13px] font-semibold uppercase tracking-[0.08em] sm:hidden',
-                dietaryBadge.kind === 'veg'
-                  ? 'border-lime-200 bg-lime-100/95 text-lime-900'
-                  : 'border-rose-200 bg-rose-100/95 text-rose-900',
-              ].join(' ')}
-            >
-              {dietaryBadge.label}
-            </span>
-          ) : null}
-        </div>
-        <RecipeLocalNames origin={discoveryOrigin} />
-        <p className="mt-2 hidden text-[14px] font-medium leading-5 text-[#486354] sm:block">
-          Published recipe details · generated from governed listing data
-        </p>
+    <div className="recipe-details-sheet absolute inset-0 flex min-h-0 min-w-0 flex-col overflow-hidden bg-[#F7F6F2] text-[#202421]">
+      {/* Reserve space for the existing Photo / Video / Details switch. */}
+      <div className="recipe-details-sheet-header flex h-[76px] shrink-0 items-center border-b border-[#D7DDCF] border-t-4 border-t-[#C56C42] bg-[#D7DDCF] px-4 sm:h-[88px] sm:px-7">
+        <p className="hidden text-[15px] font-bold text-[#173F35] sm:block">Recipe details</p>
       </div>
-
-      <div
-        className="recipe-details-sheet-body min-h-0 flex-1 overflow-y-auto overscroll-y-auto p-4 sm:p-5"
-        tabIndex={0}
-        role="region"
-        aria-label="Recipe details"
-      >
-        <dl className="grid grid-cols-2 gap-x-4 gap-y-3">
-          {[
-            [
-              'Base servings',
-              recipe?.baseServings ??
-                '—',
-            ],
-            ['Prep time', recipeTimeLabels.prep],
-            ['Cook time', recipeTimeLabels.cook],
-            ['Total time', recipeTimeLabels.total],
-            [
-              'Difficulty',
-              recipeDetailLabel(
-                recipe?.difficulty,
-              ) ||
-                '—',
-            ],
-            [
-              'Cuisine',
-              dish?.cuisine ||
-                '—',
-            ],
-            [
-              'Course',
-              dish?.course ||
-                '—',
-            ],
-          ].map(
-            ([
-              label,
-              value,
-            ]) => (
-              <div
-                key={label}
-                className="border-b border-[#DCE0CF] pb-2"
-              >
-                <dt className="text-[13px] font-semibold uppercase tracking-[0.1em] text-[#173F35]/65">
-                  {label}
-                </dt>
-                <dd className="mt-1 text-[14px] font-semibold text-[#202421]">
-                  {value}
-                </dd>
+      <div className="recipe-details-sheet-body min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-y-auto"
+        tabIndex={0} role="region" aria-label="Recipe details">
+        <div className="bg-[#F7F6F2] px-4 pb-5 pt-5 sm:px-7 sm:pb-6 sm:pt-6">
+          <p className="mb-2 text-[13px] font-bold uppercase tracking-[0.08em] text-[#9B4728] sm:hidden">Recipe details</p>
+          <div className="flex items-start gap-3">
+            <h2 className="min-w-0 flex-1 break-words text-[26px] font-bold leading-tight tracking-[-0.035em] text-[#202421] sm:text-[34px]">{dish?.name || recipe?.title || 'Recipe'}</h2>
+            {dietaryBadge ? (
+              <span className="mt-1 inline-flex shrink-0 items-center gap-1.5 rounded-md border border-[#D7DDCF] bg-white px-2 py-1.5 text-[12px] font-bold text-[#173F35]">
+                <span aria-hidden="true" className={`grid h-[18px] w-[18px] place-items-center rounded-[2px] border-2 ${dietaryBadge.kind === 'veg' ? 'border-[#16803D]' : 'border-[#9A4836]'}`}>
+                  {dietaryBadge.kind === 'veg' ? <span className="h-2 w-2 rounded-full bg-[#16803D]" /> : <span className="h-0 w-0 border-x-[4px] border-b-[8px] border-x-transparent border-b-[#9A4836]" />}
+                </span>
+                {dietaryBadge.kind === 'veg' ? 'Veg' : 'Non-veg'}
+              </span>
+            ) : null}
+          </div>
+          <RecipeLocalNames origin={discoveryOrigin} />
+          <dl className="mt-5 grid grid-cols-2 gap-x-4 gap-y-3 border-t border-[#D7DDCF] pt-4 sm:grid-cols-3 sm:gap-x-6">
+            {metrics.map(([label, value]) => (
+              <div key={label} className="min-w-0 border-b border-[#D7DDCF] pb-2.5">
+                <dt className="text-[13px] font-medium text-[#53665D]">{label}</dt>
+                <dd className="mt-1 break-words text-[15px] font-bold leading-snug text-[#173F35]">{value}</dd>
               </div>
-            ),
-          )}
-        </dl>
-
-        <div className="mt-5 border-t border-[#DCE0CF] pt-4">
-          <p className="text-[13px] font-semibold uppercase tracking-[0.12em] text-[#173F35]">
-            Ingredients
-          </p>
-          <div className="mt-2 space-y-1.5">
-            {ingredientRows.length ? (
-              ingredientRows.map(
-                (
-                  ingredient,
-                  index,
-                ) => (
-                  <p
-                    key={
-                      ingredient.id ||
-                      index
-                    }
-                    className="text-[14px] font-medium leading-6 text-[#202421]"
-                  >
-                    <span className="font-semibold text-[#202421]">
-                      {formatQuantity(
-                        ingredient.quantity,
-                      )}{' '}
-                      {ingredient.unit}
-                    </span>{' '}
-                    {ingredient
-                      ?.ingredient
-                      ?.name ||
-                      'Ingredient'}
-                    {ingredient.preparationState
-                      ? ` · ${ingredient.preparationState}`
-                      : ''}
-                    {ingredient.optional
-                      ? ' · optional'
-                      : ''}
-                  </p>
-                ),
-              )
-            ) : (
-              <p className="text-[14px] font-medium text-[#202421]/70">
-                Ingredient details are not available.
-              </p>
-            )}
-          </div>
+            ))}
+          </dl>
         </div>
 
-        <div className="mt-5 border-t border-[#DCE0CF] pt-4">
-          <div className="flex items-center justify-between gap-3">
-            <p className="text-[13px] font-semibold uppercase tracking-[0.12em] text-[#173F35]">
-              Nutrition
-            </p>
-            <span className="text-[13px] font-semibold uppercase tracking-[0.08em] text-[#173F35]/65">
-              {foodIntelligence
-                ?.verificationStatus
-                ? recipeDetailLabel(
-                    foodIntelligence.verificationStatus,
-                  )
-                : 'Cannot verify'}
-            </span>
+        <section className="border-t border-[#D7DDCF] bg-white px-4 py-5 sm:px-7 sm:py-6">
+          <div className="mb-3 flex items-baseline justify-between gap-3">
+            <h3 className="text-[20px] font-bold tracking-[-0.025em] text-[#173F35] sm:text-[24px]">Ingredients</h3>
+            {ingredientRows.length ? <span className="shrink-0 text-[13px] font-semibold text-[#53665D]">{ingredientRows.length} items</span> : null}
           </div>
-
-          {nutritionRows.length ? (
-            <div className="mt-2 grid grid-cols-2 gap-x-4 gap-y-1">
-              {nutritionRows.map(
-                (
-                  item,
-                  index,
-                ) => (
-                  <div
-                    key={`${item?.key ||
-                      item?.name ||
-                      'nutrient'}-${index}`}
-                    className="flex items-center justify-between gap-2 border-b border-[#DCE0CF]/50 py-1.5 text-[14px]"
-                  >
-                    <span className="font-bold text-[#202421]/70">
-                      {item?.name ||
-                        recipeDetailLabel(
-                          item?.key,
-                        )}
-                    </span>
-                    <span className="font-semibold text-[#202421]">
-                      {item?.amount ??
-                        '—'}{' '}
-                      {item?.unit ||
-                        ''}
-                    </span>
+          {ingredientRows.length ? (
+            <div className="divide-y divide-[#D7DDCF]">
+              {ingredientRows.map((ingredient, index) => (
+                <div key={ingredient.id || index} className="grid grid-cols-[minmax(64px,auto)_minmax(0,1fr)] items-start gap-3 py-2.5 sm:grid-cols-[100px_minmax(0,1fr)] sm:gap-4">
+                  <span className="break-words border-l-2 border-[#C56C42] pl-2 text-[14px] font-bold text-[#173F35]">{formatQuantity(ingredient.quantity)} {ingredient.unit}</span>
+                  <div className="min-w-0 break-words text-[15px] leading-snug">
+                    <p className="font-semibold">{ingredient?.ingredient?.name || ingredient?.name || 'Ingredient'}{ingredient.optional ? <span className="ml-1.5 text-[12px] font-medium text-[#53665D]">(optional)</span> : null}</p>
+                    {ingredient.preparationState ? <p className="mt-1 text-[13px] text-[#53665D]">{ingredient.preparationState}</p> : null}
                   </div>
-                ),
-              )}
+                </div>
+              ))}
             </div>
-          ) : (
-            <p className="mt-2 text-xs font-semibold text-[#202421]/70">
-              Approved nutrition details are not available.
-            </p>
-          )}
-        </div>
+          ) : <p className="text-[14px] text-[#53665D]">Ingredient details are not available.</p>}
+        </section>
 
-        <div className="mt-5 border-t border-[#DCE0CF] pt-4">
-          <p className="text-[13px] font-semibold uppercase tracking-[0.12em] text-[#173F35]">
-            Allergens & dietary
-          </p>
-          <p className="mt-2 text-xs font-semibold leading-5 text-[#202421]">
-            {foodIntelligence
-              ?.allergenStatement ||
-              (allergenRows.length
-                ? allergenRows
-                    .map(
-                      (
-                        item,
-                      ) =>
-                        `${item?.name ||
-                          recipeDetailLabel(
-                            item?.key,
-                          )}: ${recipeDetailLabel(
-                          item?.relationship ||
-                            item?.relationType ||
-                            item?.outcome ||
-                            item?.evidenceState,
-                        )}`,
-                    )
-                    .join(
-                      ' · ',
-                    )
-                : 'No approved allergen declaration available')}
-          </p>
+        <section className="border-t-2 border-[#C56C42] bg-[#D7DDCF] px-4 py-5 sm:px-7 sm:py-6">
+          <div className="mb-3 flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+            <h3 className="text-[20px] font-bold tracking-[-0.025em] text-[#173F35] sm:text-[24px]">Nutrition</h3>
+            {nutritionBasis ? <span className="text-[13px] font-semibold text-[#173F35]">{nutritionBasis}</span> : null}
+          </div>
+          {nutritionRows.length ? (
+            <dl className="grid gap-x-5 sm:grid-cols-2">
+              {nutritionRows.map((item, index) => (
+                <div key={`${item?.key || item?.name || 'nutrient'}-${index}`} className="flex min-w-0 items-baseline justify-between gap-3 border-b border-[#173F35]/15 py-2.5 text-[14px]">
+                  <dt className="min-w-0 break-words text-[#173F35]">{item?.name || recipeDetailLabel(item?.key) || 'Nutrient'}</dt>
+                  <dd className="shrink-0 font-bold text-[#202421]">{item?.amount ?? '—'} {item?.unit || ''}</dd>
+                </div>
+              ))}
+            </dl>
+          ) : <p className="text-[14px] text-[#53665D]">Nutrition details are not available.</p>}
+        </section>
 
-          {dietaryRows.length ? (
-            <div className="mt-2 flex flex-wrap gap-2">
-              {dietaryRows.map(
-                (
-                  item,
-                  index,
-                ) => (
-                  <span
-                    key={`${item?.ruleKey ||
-                      item?.key ||
-                      'dietary'}-${index}`}
-                    className="rounded-full border border-[#DCE0CF] bg-[#DCE0CF]/55 px-2.5 py-1 text-[13px] font-semibold text-[#173F35]"
-                  >
-                    {recipeDetailLabel(
-                      item?.label ||
-                        item?.ruleKey ||
-                        item?.key,
-                    )}: {recipeDetailLabel(
-                      item?.status ||
-                        item?.outcome,
-                    )}
+        <section className="border-t border-[#D7DDCF] bg-[#F7F6F2] px-4 py-5 sm:px-7 sm:py-6">
+          <h3 className="mb-3 text-[20px] font-bold tracking-[-0.025em] text-[#173F35] sm:text-[24px]">Allergens &amp; dietary</h3>
+          {allergenStatement ? <p className="mb-3 break-words text-[14px] font-medium leading-6">{allergenStatement}</p> : null}
+          {allergenRows.length ? (
+            <dl className="grid gap-x-5 sm:grid-cols-2">
+              {allergenRows.map((item, index) => (
+                <div key={`${item.name}-${index}`} className="flex min-w-0 flex-wrap items-baseline justify-between gap-x-3 gap-y-1 border-b border-[#D7DDCF] py-2.5 text-[14px]">
+                  <dt className="min-w-0 break-words font-medium">{item.name}</dt>
+                  <dd className="break-words font-semibold text-[#173F35]">{item.status}</dd>
+                </div>
+              ))}
+            </dl>
+          ) : !allergenStatement ? <p className="text-[14px] text-[#53665D]">Allergen information not declared. This does not mean allergen-free.</p> : null}
+          <div className="mt-4 border-l-2 border-[#C56C42] bg-[#F4E6DD] px-3 py-3 sm:px-4">
+            <p className="mb-1 text-[13px] font-semibold text-[#53665D]">Dietary</p>
+            {dietaryLabel ? <p className="text-[15px] font-bold text-[#173F35]">{dietaryLabel}</p> : dietaryRows.length ? (
+              <div className="flex flex-wrap gap-x-4 gap-y-2">
+                {dietaryRows.map((item, index) => (
+                  <span key={`${item?.ruleKey || item?.key || 'dietary'}-${index}`} className="break-words text-[14px] font-semibold text-[#173F35]">
+                    {recipeDetailLabel(item?.label || item?.ruleKey || item?.key)}: {recipeDetailLabel(item?.status || item?.outcome || 'Not declared')}
                   </span>
-                ),
-              )}
-            </div>
-          ) : null}
-        </div>
+                ))}
+              </div>
+            ) : <p className="text-[14px] text-[#53665D]">Not declared</p>}
+          </div>
+          {hostListingMode && (nutritionRows.length || allergenRows.length || dietaryLabel) ? <p className="mt-3 text-[12px] leading-relaxed text-[#53665D]">Food facts supplied by the Host, not independently verified.</p> : null}
+        </section>
       </div>
     </div>
   )
 }
-
-
 
 
 function RecipeEvidenceFallback({ kind, evidence }) {
@@ -5892,6 +5785,8 @@ export default function RecipeDetailPage() {
                     detailsFoodIntelligence
                   }
                   discoveryOrigin={recipeDiscovery?.origin}
+                  hostSubmission={hostListingMode ? data?.hostSubmission : null}
+                  hostListingMode={hostListingMode}
                 />
               ) : dish.heroImageUrl ? (
                 <img
