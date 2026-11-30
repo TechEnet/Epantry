@@ -59,6 +59,7 @@ import {
 import {
   createNotificationIntentBestEffort,
   notifyActiveSuperAdminsBestEffort,
+  notifyHostKybSubmittedBestEffort,
 } from '../notifications/notification.service.js'
 
 import {
@@ -2173,6 +2174,8 @@ export async function submitHostKybCase({
     )
 
   await kyb.save()
+
+  await notifyHostKybSubmittedBestEffort(kyb)
 
   return {
     kyb:

@@ -52,6 +52,7 @@ export const NOTIFICATION_TRIGGER_TYPES = Object.freeze([
   'security_notice',
   'host_commercial_profile_request',
   'host_registration',
+  'host_kyb_submitted',
   'host_listing_created',
   'host_listing_updated',
   'host_inventory_low',

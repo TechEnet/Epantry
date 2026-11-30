@@ -19,7 +19,7 @@ import {
 } from '../households/householdInvitation.delivery.service.js'
 
 import {
-  notifyActiveSuperAdminsBestEffort,
+  notifyHostRegistrationBestEffort,
 } from '../notifications/notification.service.js'
 
 import {
@@ -635,9 +635,6 @@ export async function completeRegistration(
           .email,
     })
 
-  const isNewApplicationUser =
-    !applicationUser
-
   if (
     !applicationUser
   ) {
@@ -718,31 +715,8 @@ export async function completeRegistration(
     })
   }
 
-  if (
-    isNewApplicationUser &&
-    registration.accountType ===
-      'host'
-  ) {
-    await notifyActiveSuperAdminsBestEffort({
-      triggerType:
-        'host_registration',
-      reasonCode:
-        'new_host_registration',
-      explanation: `${registration.name} registered for Host access as ${String(applicationUser.hostWorkspaceType || 'legacy').replaceAll('_', ' ')} and is awaiting Host review.`,
-      relatedEntityType:
-        'host_user',
-      relatedEntityId:
-        String(
-          applicationUser._id,
-        ),
-      sourceDomain:
-        'auth',
-      sourceVersion:
-        'host-registration-v1',
-      dedupeScope: `host-registration:${String(applicationUser._id)}`,
-      correlationId:
-        registration.challengeId,
-    })
+  if (registration.accountType === 'host') {
+    await notifyHostRegistrationBestEffort(applicationUser, registration.challengeId)
   }
 
   /*

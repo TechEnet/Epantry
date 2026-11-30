@@ -10,6 +10,8 @@ import {
   ApiResponse,
 } from '../../utils/ApiResponse.js'
 
+import { notifyHostRegistrationBestEffort } from '../notifications/notification.service.js'
+
 import {
   requestHostAccess,
   serializeCurrentUser,
@@ -157,6 +159,9 @@ export async function requestHostAccessController(
       serializeCurrentUser(
         result.user,
       )
+
+    // The Customer -> Host request path shares the registration dedupe key.
+    await notifyHostRegistrationBestEffort(result.user)
 
     let message =
       'Host onboarding request submitted successfully'

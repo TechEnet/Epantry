@@ -34,6 +34,8 @@ import {
   InventorySnapshot,
 } from '../marketplace/marketplace.models.js'
 
+import { HostKybCase } from '../hostOperations/hostOperations.models.js'
+
 import { matchesCustomerDemand } from './customerDemandMatch.js'
 
 import {
@@ -255,6 +257,9 @@ function resolveNotificationDeepLink(
       }
 
       return '/admin/community#creator-content-governance'
+
+    case 'host_kyb_submitted':
+      return '/admin/host-operations?tab=kyb'
 
     case 'host_registration':
       return '/admin/hosts'
@@ -1854,6 +1859,75 @@ export async function notifyActiveSuperAdminsBestEffort({
   }
 }
 
+// One stable registration event per Host, and one KYB event per submission.
+function hostRegistrationNotice(user) {
+  return {
+    triggerType: 'host_registration',
+    reasonCode: 'new_host_registration',
+    explanation: `${String(user.name || 'A Host').slice(0, 240)} requested Host access as ${String(user.hostWorkspaceType || 'legacy').replaceAll('_', ' ')} and is awaiting review.`,
+    relatedEntityType: 'host_user',
+    relatedEntityId: id(user._id),
+    sourceDomain: 'auth',
+    sourceVersion: 'host-registration-v1',
+    dedupeScope: `host-registration:${id(user._id)}`,
+  }
+}
+
+function hostKybNotice(kyb) {
+  return {
+    triggerType: 'host_kyb_submitted',
+    reasonCode: 'host_kyb_submitted',
+    explanation: `${String(kyb.legalEntityName || 'A Host').slice(0, 240)} submitted business verification for Super Admin review.`,
+    relatedEntityType: 'host_kyb_case',
+    relatedEntityId: id(kyb._id),
+    sourceDomain: 'host_operations',
+    sourceVersion: 'host-kyb-v1',
+    dedupeScope: `host-kyb-submitted:${id(kyb._id)}:${new Date(kyb.submittedAt).getTime()}`,
+  }
+}
+
+export async function notifyHostRegistrationBestEffort(user, correlationId = '') {
+  if (!user?._id || user.accountStatus !== 'active' || user.hostAccessStatus !== 'pending') return []
+  return notifyActiveSuperAdminsBestEffort({ ...hostRegistrationNotice(user), correlationId })
+}
+
+export async function notifyHostKybSubmittedBestEffort(kyb) {
+  if (!kyb?._id || kyb.status !== 'submitted' || !kyb.submittedAt) return []
+  return notifyActiveSuperAdminsBestEffort(hostKybNotice(kyb))
+}
+
+// Recover outstanding review notifications missed before this change or after
+// a transient write failure. Only the current Super Admin receives these;
+// existing read/dismissed/suppressed notifications are never recreated.
+async function recoverPendingHostReviewNotificationsBestEffort(actorUser) {
+  if (getNotificationAudienceFromUser(actorUser) !== 'super_admin' || actorUser.accountStatus !== 'active') return
+  try {
+    const userId = actorId(actorUser)
+    const [hosts, cases] = await Promise.all([
+      User.find({ accountStatus: 'active', hostAccessStatus: 'pending', hostEnabled: false, superAdminEnabled: { $ne: true } })
+        .select('_id name hostWorkspaceType').lean(),
+      HostKybCase.find({ status: 'submitted', submittedAt: { $ne: null } })
+        .select('_id legalEntityName submittedAt').lean(),
+    ])
+    const notices = [...hosts.map(hostRegistrationNotice), ...cases.map(hostKybNotice)]
+    if (!notices.length) return
+    const keys = notices.map(notice => `${notice.dedupeScope}:${id(userId)}`)
+    const existing = await Notification.find({ userId, dedupeKey: { $in: keys } })
+      .select('dedupeKey').lean()
+    const seen = new Set(existing.map(item => item.dedupeKey))
+    for (const { dedupeScope, ...notice } of notices) {
+      const dedupeKey = `${dedupeScope}:${id(userId)}`
+      if (seen.has(dedupeKey)) continue
+      await createNotificationIntentBestEffort({
+        ...notice, userId, category: 'operations', actions: ['dismiss'],
+        requestedChannels: ['in_app'], dedupeKey,
+      })
+    }
+  } catch {
+    // Recovery must not prevent existing notifications from loading.
+  }
+}
+
 /*
  * Notification audiences are derived from the controlled trigger taxonomy.
  * A user may own both Customer and Host identities, but viewing one workspace
@@ -1869,6 +1943,7 @@ const ADMIN_NOTIFICATION_TRIGGERS = [
   'hospitality_approval_requested',
   'creator_approval_requested',
   'host_registration',
+  'host_kyb_submitted',
   'host_listing_created',
   'host_listing_updated',
   'host_unified_listing_submitted',
@@ -1913,6 +1988,8 @@ export async function listNotifications({
   actorUser,
   input,
 }) {
+  await recoverPendingHostReviewNotificationsBestEffort(actorUser)
+
   const userId =
     actorId(
       actorUser,

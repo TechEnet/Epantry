@@ -219,6 +219,7 @@ const ADMIN_TRIGGER_GROUPS = Object.freeze({
   host_listing_updated: "admin_listings",
   hospitality_approval_requested: "admin_listings",
   host_registration: "admin_hosts",
+  host_kyb_submitted: "admin_hosts",
   host_commercial_profile_request: "admin_hosts",
   creator_approval_requested: "admin_creators",
   customer_demand_new_admin: "admin_requests",
@@ -235,7 +236,7 @@ function adminNotificationGroupId(notification) {
   const reason = String(notification?.reasonCode || "").toLowerCase();
   const category = String(notification?.category || "").toLowerCase();
   if (/^(host_unified_listing_|host_listing_|hospitality_approval_)/.test(reason)) return "admin_listings";
-  if (/^(host_registration|host_commercial_profile_)/.test(reason)) return "admin_hosts";
+  if (/^(host_registration|host_kyb_|host_commercial_profile_)/.test(reason)) return "admin_hosts";
   if (reason.startsWith("creator_approval_")) return "admin_creators";
   if (/^(customer_product_requested|customer_requested_product_listed|customer_demand_)/.test(reason)) return "admin_requests";
   if (reason.startsWith("retail_media_campaign_")) return "admin_campaigns";
@@ -312,6 +313,7 @@ function getNotificationCopy(notification, isAdminInbox = false) {
       host_listing_updated: ["Host listing updated", "Review changes", "A Host changed a listing"],
       hospitality_approval_requested: ["Kitchen listing needs approval", "Review submission", "A kitchen submission needs review"],
       host_registration: ["New Host registration", "Review Host", "A Host registration needs review"],
+      host_kyb_submitted: ["Business verification submitted", "Review KYB", "A Host business verification needs review"],
       host_commercial_profile_request: ["Host business profile submitted", "Review profile", "A business profile needs review"],
       creator_approval_requested: ["Creator review requested", "Review creator", "A creator submission needs review"],
       customer_demand_new_admin: ["New customer product request", "View requests", "Customers requested a product"],
