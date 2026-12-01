@@ -285,20 +285,6 @@ function matchesRecipeCollection(item, collection) {
   });
 }
 
-function formatRestaurantPrice(price) {
-  const amountMinor = Number(price?.amountMinor);
-
-  if (!Number.isInteger(amountMinor) || amountMinor < 0) {
-    return "";
-  }
-
-  return new Intl.NumberFormat("en-IN", {
-    style: "currency",
-    currency: price?.currency || "INR",
-    maximumFractionDigits: 2,
-  }).format(amountMinor / 100);
-}
-
 function recipeImage(item) {
   return item?.dish?.heroImageUrl || item?.recipe?.heroImageUrl || "";
 }
@@ -355,69 +341,52 @@ function RecipeDietaryMark({ kind }) {
 // Shared editorial card for approved Host items and established EPANTRY recipes.
 // BookmarkButton stays outside the Link, preserving its login prompt and
 // keeping the bookmark independently clickable in the top-right corner.
-function RecipeTile({ item, restaurant = false, host = false, foodIntelligence = null }) {
+function RecipeTile({ item, host = false, foodIntelligence = null }) {
   const title = host ? String(item.title || "Recipe") : recipeName(item);
   const url = host ? hostDetailPath(item) : recipePath(item);
   const imageUrl = host ? (item.images?.[0] || "") : recipeImage(item);
-  const country = recipeCountry(item, host);
   const dietaryKind = host
     ? hostDietaryKind(item)
     : recipeDietaryKind(item, foodIntelligence);
   const course = host
     ? String(item.category || "Recipe").replaceAll("_", " ")
     : recipeCourse(item);
-  const price = restaurant ? formatRestaurantPrice(item?.restaurant?.pricePerServing) : "";
-  const sourceLabel = host
-    ? item.type === "prepared_food" ? "Ready-made food" : "Host recipe"
-    : restaurant ? "Restaurant-submitted" : course;
 
   return (
-    <article className="relative isolate flex h-full min-w-0 flex-col rounded-[18px] border border-[#D9DFD5] bg-[#FFFCF8] p-2 shadow-[0_2px_12px_rgba(23,63,53,0.045)] transition-[border-color,box-shadow,transform] duration-300 hover:-translate-y-1 hover:border-[#AFC5B4] hover:shadow-[0_14px_32px_rgba(23,63,53,0.12)] focus-within:border-[#173F35]">
+    <article className="relative isolate flex h-full min-w-0 flex-col overflow-hidden rounded-[10px] border border-[#D4D9CA] bg-[#F7F6F2] transition-[border-color,box-shadow] duration-200 hover:border-[#C86C42] hover:shadow-[0_5px_18px_rgba(23,63,53,0.09)] focus-within:border-[#173F35]">
       <Link to={url} className="focus-ring group flex h-full min-w-0 flex-col" aria-label={`Open ${title}`}>
-        <div className="relative aspect-[4/3] overflow-hidden rounded-[12px] bg-[#E6E9DF]">
+        <div className="relative aspect-[4/3] shrink-0 overflow-hidden bg-[#E6E9DF] sm:aspect-[16/10]">
           {imageUrl ? (
             <img
               src={imageUrl}
               {...publicImageProps(imageUrl, { widths: [240, 360, 560, 760], sizes: "(max-width: 640px) 47vw, (max-width: 1024px) 32vw, 24vw" })}
               alt={title}
               loading="lazy"
-              className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-[1.055] motion-reduce:transform-none"
+              className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-[1.035] motion-reduce:transform-none"
             />
           ) : (
             <div className="grid h-full w-full place-items-center bg-[#E2E8DE] text-[#173F35]"><ChefHat size={34} aria-label="No image" /></div>
           )}
-          <span className="absolute bottom-2 left-2 max-w-[calc(100%-16px)] truncate rounded-[6px] bg-[#FFFCF8] px-2.5 py-1 text-[12px] font-semibold capitalize leading-5 text-[#173F35] shadow-[0_2px_10px_rgba(23,63,53,0.1)]">
-            {sourceLabel}
-          </span>
-        </div>
-        <div className="flex min-h-[128px] flex-1 flex-col px-2 pb-2 pt-3 sm:px-2.5">
-          <div className="flex min-w-0 items-center gap-2">
-            <RecipeDietaryMark kind={dietaryKind} />
-            <p className="line-clamp-1 min-w-0 text-[12px] font-semibold leading-[1.4] text-[#5C7263] sm:text-[13px]" title={country}>{country}</p>
+          {dietaryKind === "veg" || dietaryKind === "nonveg" ? (
+            <div className="absolute left-2 top-2 grid size-8 place-items-center rounded-[5px] bg-[#FFFCF8] shadow-[0_2px_8px_rgba(23,63,53,0.12)]">
+              <RecipeDietaryMark kind={dietaryKind} />
+            </div>
+          ) : null}
+          <div className="absolute bottom-0 left-0 max-w-[calc(100%-16px)] rounded-tr-[7px] border-l-[3px] border-[#C86C42] bg-[#F7F6F2] px-2.5 py-1.5 text-[13px] font-semibold capitalize leading-tight text-[#173F35] [overflow-wrap:anywhere] sm:px-3">
+            {course}
           </div>
-          <h3 className="mt-1.5 line-clamp-2 text-[15px] font-bold leading-[1.3] tracking-[-0.025em] text-[#173F35] sm:text-[18px]">
+        </div>
+        <div className="min-w-0 border-t border-[#D4D9CA] px-3 pb-3 pt-2.5 sm:px-3.5 sm:pb-3.5 sm:pt-3">
+          <h3 className="min-w-0 whitespace-normal text-[16px] font-semibold leading-[1.35] tracking-[-0.015em] text-[#173F35] [overflow-wrap:anywhere] sm:text-[18px]">
             {title}
           </h3>
-          {restaurant && item?.restaurant?.restaurantName ? (
-            <p className="mt-1 line-clamp-1 text-[13px] font-medium text-[#4D6658]" title={item.restaurant.restaurantName}>
-              Submitted by {item.restaurant.restaurantName}
-            </p>
-          ) : null}
-          <div className="mt-auto flex min-w-0 items-center justify-between gap-2 border-t border-[#E6EAE2] pt-3">
-            <span className="line-clamp-1 min-w-0 text-[12px] font-medium capitalize leading-[1.4] text-[#5F6C62] sm:text-[13px]">
-              {price ? `${price} / serving` : course}
-            </span>
-            <span className="grid size-8 shrink-0 place-items-center rounded-full border border-[#C7DACB] bg-[#E6F0E7] text-[#173F35] transition-colors duration-200 group-hover:border-[#173F35] group-hover:bg-[#173F35] group-hover:text-[#FFFCF8]">
-              <ArrowUpRight size={17} aria-hidden="true" />
-            </span>
-          </div>
         </div>
       </Link>
       <BookmarkButton
         kind="recipe"
         slug={url.split("/").pop()}
         title={title}
-        className="!absolute !left-auto !right-4 !top-4 !z-20 !size-9 !border-[#E1E6DC] !bg-[#FFFCF8] !shadow-[0_4px_15px_rgba(23,63,53,0.16)]"
+        className="!absolute !left-auto !right-2 !top-2 !z-20 !size-9 !border-[#E1E6DC] !bg-[#FFFCF8] !shadow-[0_2px_8px_rgba(23,63,53,0.12)]"
       />
     </article>
   );
@@ -522,62 +491,22 @@ function groupMoreTypes(tabs) {
   return groups;
 }
 
-// Keep the native, keyboard-accessible select, but render its chosen label as
-// normal text. Native select text is not measured consistently by every
-// browser, which previously clipped labels such as "Brunch".
-function AdaptiveRecipeTypeSelect({
-  groups,
-  options,
-  currentId,
-  onSelect,
-  mobile = false,
-}) {
-  const selectedTab = options.find((tab) => tab.id === currentId);
-  const displayLabel = selectedTab?.label || "More types…";
-
+// Native grouped select keeps every existing category available in a compact toolbar.
+function RecipeCategorySelect({ groups, currentId, onSelect }) {
   return (
-    <label
-      className={`relative inline-flex min-h-11 w-max max-w-none shrink-0 items-center rounded-full border transition-colors duration-200 focus-within:border-[#173F35] focus-within:ring-2 focus-within:ring-[#173F35]/25 ${
-        mobile ? "lg:hidden" : "hidden lg:inline-flex"
-      } ${
-        selectedTab
-          ? "border-[#173F35] bg-[#173F35] text-[#F7F6F2]"
-          : "border-transparent bg-[#F7F6F2] text-[#202421] hover:border-[#173F35]"
-      }`}
-    >
-      <span
-        aria-hidden="true"
-        className={`block whitespace-nowrap py-2.5 pl-3.5 pr-9 font-semibold leading-5 ${
-          mobile ? "text-[13px]" : "text-[14px]"
-        }`}
-      >
-        {displayLabel}
-      </span>
-      <select
-        value={selectedTab ? currentId : ""}
-        onChange={(event) => {
-          if (event.target.value) onSelect(event.target.value);
-        }}
-        aria-label="More recipe types"
-        className="absolute inset-0 z-10 h-full w-full cursor-pointer appearance-none rounded-full border-0 opacity-0"
-      >
-        <option value="">More types…</option>
+    <div className="erc-select-wrap">
+      <select className="erc-select focus-ring" aria-label="Recipe category"
+        value={currentId} onChange={(event) => onSelect(event.target.value)}>
         {groups.map((group) => (
           <optgroup key={group.label} label={group.label}>
             {group.tabs.map(({ id, label }) => (
-              <option key={id} value={id}>
-                {label}
-              </option>
+              <option key={id} value={id}>{label}</option>
             ))}
           </optgroup>
         ))}
       </select>
-      <ChevronDown
-        size={15}
-        aria-hidden="true"
-        className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2"
-      />
-    </label>
+      <ChevronDown size={15} aria-hidden="true" />
+    </div>
   );
 }
 
@@ -1175,23 +1104,11 @@ function RecipesPageContent({ initialDiet }) {
     setSelectedDiet(id);
   }
 
-  const desktopMainTabs = [
-    "all",
-    "restaurant",
-    "course:breakfast",
-    "course:lunch",
-    "course:dinner",
-    "course:snacks",
+  const mainCategoryIds = ["all", "restaurant"];
+  const recipeCategoryGroups = [
+    { label: "Collections", tabs: recipeTabs.filter((tab) => mainCategoryIds.includes(tab.id)) },
+    ...groupMoreTypes(recipeTabs.filter((tab) => !mainCategoryIds.includes(tab.id))),
   ];
-  const mobileMainTabs = ["all", "restaurant"];
-  const desktopExtraTabs = recipeTabs.filter(
-    (tab) => !desktopMainTabs.includes(tab.id)
-  );
-  const mobileExtraTabs = recipeTabs.filter(
-    (tab) => !mobileMainTabs.includes(tab.id)
-  );
-  const desktopMoreGroups = groupMoreTypes(desktopExtraTabs);
-  const mobileMoreGroups = groupMoreTypes(mobileExtraTabs);
   const searchScope =
     selectedLabel +
     (selectedDiet === "veg"
@@ -1348,23 +1265,40 @@ function RecipesPageContent({ initialDiet }) {
         className="relative flex h-[100svh] min-h-0 items-center overflow-hidden bg-[#F7F6F2] bg-center bg-cover bg-no-repeat"
         style={{ backgroundImage: "url('/hero/recipe.png')" }}
       >
+        <style>{`
+          .ep-recipes-hero-panel .ep-recipes-hero-mobile-copy { display: none; }
+          @media (max-width: 639px) {
+            .ep-recipes-hero-panel { padding: 18px 16px; border-left-width: 4px; }
+            .ep-recipes-hero-panel .ep-recipes-hero-desktop-copy { display: none; }
+            .ep-recipes-hero-panel .ep-recipes-hero-mobile-copy { display: inline; }
+            .ep-recipes-hero-panel .ep-recipes-hero-kicker { font-size: 13px !important; line-height: 18px !important; padding-left: 8px; letter-spacing: .07em; }
+            .ep-recipes-hero-panel .ep-recipes-hero-title { margin: 10px 0 0; max-width: none; font-size: 30px !important; line-height: 1.12 !important; letter-spacing: -.04em; }
+            .ep-recipes-hero-panel .ep-recipes-hero-description { display: none; }
+            .ep-recipes-hero-panel .ep-recipes-hero-search { margin-top: 16px; flex-direction: row; align-items: center; gap: 6px; padding: 4px; border-radius: 12px; box-shadow: none; }
+            .ep-recipes-hero-panel .ep-recipes-hero-search label { min-width: 0; }
+            .ep-recipes-hero-panel .ep-recipes-hero-search label > svg { left: 10px; width: 17px; height: 17px; }
+            .ep-recipes-hero-panel .ep-recipes-hero-search input { height: 48px; min-height: 48px; padding-left: 34px; padding-right: 6px; font-size: 14px !important; border-radius: 8px; }
+            .ep-recipes-hero-panel .ep-recipes-hero-submit { display: inline-flex; flex: 0 0 48px; width: 48px; min-width: 48px; min-height: 48px; height: 48px; align-items: center; justify-content: center; padding: 0; border-radius: 8px; }
+            .ep-recipes-hero-panel .ep-recipes-hero-action { margin-top: 10px; padding-inline: 12px; min-height: 44px; font-size: 14px !important; gap: 6px; max-width: 100%; }
+          }
+        `}</style>
         <div className="page-shell relative z-10 w-full">
           {/* Featured Grocery-style SOLID Porcelain reading panel. The image is
               untouched: no gradient, blur, tint or overlay on the photograph. */}
-          <div className="w-full max-w-[620px] border-l-[5px] border-[#173F35] bg-[#F7F6F2] px-5 py-6 text-[#202421] shadow-[0_14px_36px_rgba(32,36,33,0.15)] sm:px-8 sm:py-8 lg:px-10 lg:py-10">
-            <span className="inline-flex items-center border-l-[3px] border-[#C86C42] pl-3 text-sm font-semibold uppercase tracking-[0.12em] text-[#173F35]">
+          <div className="ep-recipes-hero-panel w-full max-w-[620px] border-l-[5px] border-[#173F35] bg-[#F7F6F2] px-5 py-6 text-[#202421] shadow-[0_14px_36px_rgba(32,36,33,0.15)] sm:px-8 sm:py-8 lg:px-10 lg:py-10">
+            <span className="ep-recipes-hero-kicker inline-flex items-center border-l-[3px] border-[#C86C42] pl-3 text-sm font-semibold uppercase tracking-[0.12em] text-[#173F35]">
               EPANTRY Recipes
             </span>
-            <h1 className="mt-5 max-w-[15ch] text-[36px] font-semibold leading-[1.08] tracking-[-0.05em] text-[#202421] sm:text-[48px] lg:text-[56px]">
-              Discover <span className="text-[#173F35]">something good</span> to
-              cook.
+            <h1 className="ep-recipes-hero-title mt-5 max-w-[15ch] text-[36px] font-semibold leading-[1.08] tracking-[-0.05em] text-[#202421] sm:text-[48px] lg:text-[56px]">
+              <span className="ep-recipes-hero-desktop-copy">Discover <span className="text-[#173F35]">something good</span> to cook.</span>
+              <span className="ep-recipes-hero-mobile-copy">Discover <span className="text-[#173F35]">what to cook.</span></span>
             </h1>
-            <p className="mt-4 max-w-lg text-base leading-7 text-[#202421]">
+            <p className="ep-recipes-hero-description mt-4 max-w-lg text-base leading-7 text-[#202421]">
               Explore real recipes, find a favourite and make it your own.
             </p>
             <form
               onSubmit={handleSearch}
-              className="mt-6 flex max-w-[620px] flex-col gap-2 rounded-[16px] border border-[#DCE0CF] bg-[#F7F6F2] p-2 shadow-[0_16px_40px_rgba(32,36,33,0.11)] sm:flex-row"
+              className="ep-recipes-hero-search mt-6 flex max-w-[620px] flex-col gap-2 rounded-[16px] border border-[#DCE0CF] bg-[#F7F6F2] p-2 shadow-[0_16px_40px_rgba(32,36,33,0.11)] sm:flex-row"
             >
               <label className="relative flex-1">
                 <span className="sr-only">Search recipes</span>
@@ -1383,14 +1317,16 @@ function RecipesPageContent({ initialDiet }) {
               </label>
               <button
                 type="submit"
-                className="focus-ring min-h-[50px] rounded-[12px] bg-[#173F35] px-6 text-[15px] font-semibold text-[#F7F6F2] hover:bg-[#202421]"
+                aria-label="Search recipes"
+                className="ep-recipes-hero-submit focus-ring min-h-[50px] rounded-[12px] bg-[#173F35] px-6 text-[15px] font-semibold text-[#F7F6F2] hover:bg-[#202421]"
               >
-                Search recipes
+                <span className="ep-recipes-hero-desktop-copy">Search recipes</span>
+                <Search size={20} aria-hidden="true" className="ep-recipes-hero-mobile-copy" />
               </button>
             </form>
             <Link
               to="/recipes/what-should-we-cook"
-              className="focus-ring mt-4 inline-flex min-h-11 items-center gap-2 rounded-full border border-[#173F35] bg-[#DCE0CF] px-5 text-[15px] font-semibold text-[#173F35] transition hover:bg-[#F7F6F2]"
+              className="ep-recipes-hero-action focus-ring mt-4 inline-flex min-h-11 items-center gap-2 rounded-full border border-[#173F35] bg-[#DCE0CF] px-5 text-[15px] font-semibold text-[#173F35] transition hover:bg-[#F7F6F2]"
             >
               <ChefHat size={18} aria-hidden="true" /> What should we cook?{" "}
               <ChevronRight size={17} aria-hidden="true" />
@@ -1420,173 +1356,48 @@ function RecipesPageContent({ initialDiet }) {
 
       <section
         ref={browseRef}
-        className="scroll-mt-[110px] border-t border-[#BCC8B7] bg-[#D7DDCF] py-10 sm:scroll-mt-[120px] sm:py-14"
+        className="scroll-mt-[110px] border-t border-[#BCC8B7] bg-[#D7DDCF] pt-5 pb-10 sm:scroll-mt-[120px] sm:pt-7 sm:pb-14"
         aria-label="Explore recipes by type"
       >
         <div className="page-shell">
-          <div>
-            <p className="text-sm font-bold uppercase tracking-[0.14em] text-[#173F35]">
-              EPANTRY recipe collection
-            </p>
-            <h2 className="mt-2 text-[28px] font-bold leading-tight tracking-[-0.04em] text-[#202421] sm:text-[36px]">
-              Find your next favourite.
-            </h2>
-          </div>
-
-          {/* Meal/collection selection. The first line stays one row. All other
-              types live in a native keyboard-accessible dropdown. */}
-          <div className="mt-7 rounded-[16px] border border-[#DCE0CF] bg-[#DCE0CF]/45 p-3 sm:p-4">
-            <div className="mb-3 flex min-h-[36px] items-center gap-2.5 overflow-visible py-1 text-[#173F35]">
-              <span className="grid size-8 shrink-0 place-items-center rounded-[9px] bg-[#E7EEE5]" aria-hidden="true">
-                <SlidersHorizontal size={18} />
-              </span>
-              <span
-                className="block min-w-0 py-0.5 font-bold text-[#173F35]"
-                style={{ fontSize: "17px", lineHeight: "1.4", letterSpacing: "-0.02em", textTransform: "none" }}
-              >
-                Explore by type
-              </span>
-            </div>
-            <div className="flex min-w-0 flex-nowrap items-center gap-1.5 overflow-x-auto pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden lg:gap-2">
-              {recipeTabs
-                .filter((tab) => desktopMainTabs.includes(tab.id))
-                .map(({ id, label }) => (
-                  <button
-                    key={id}
-                    type="button"
-                    aria-pressed={selectedCollection === id}
-                    onClick={() => chooseCollection(id)}
-                    className={`focus-ring hidden min-h-11 shrink-0 items-center justify-center rounded-full border px-3 py-2 text-[14px] font-semibold whitespace-nowrap transition-colors lg:inline-flex ${
-                      selectedCollection === id
-                        ? "border-[#173F35] bg-[#173F35] text-[#F7F6F2]"
-                        : "border-transparent bg-[#F7F6F2] text-[#202421] hover:border-[#173F35]"
-                    }`}
-                  >
-                    {label}
-                  </button>
-                ))}
-              {recipeTabs
-                .filter((tab) => mobileMainTabs.includes(tab.id))
-                .map(({ id, label }) => (
-                  <button
-                    key={id}
-                    type="button"
-                    aria-pressed={selectedCollection === id}
-                    onClick={() => chooseCollection(id)}
-                    aria-label={label}
-                    className={`focus-ring inline-flex min-h-11 shrink-0 items-center justify-center rounded-full border px-2.5 py-2 text-[13px] font-semibold whitespace-nowrap transition-colors lg:hidden ${
-                      selectedCollection === id
-                        ? "border-[#173F35] bg-[#173F35] text-[#F7F6F2]"
-                        : "border-transparent bg-[#F7F6F2] text-[#202421] hover:border-[#173F35]"
-                    }`}
-                  >
-                    {id === "all" ? "All" : label}
-                  </button>
-                ))}
-              <AdaptiveRecipeTypeSelect
-                groups={desktopMoreGroups}
-                options={desktopExtraTabs}
-                currentId={selectedCollection}
-                onSelect={chooseCollection}
-              />
-              <AdaptiveRecipeTypeSelect
-                groups={mobileMoreGroups}
-                options={mobileExtraTabs}
-                currentId={selectedCollection}
-                onSelect={chooseCollection}
-                mobile
-              />
-            </div>
-            {/* Diet is separate: Lunch + Vegetarian, Dinner + Non-Vegetarian,
-                Restaurant Picks + Vegetarian, etc. all remain possible. */}
-            <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-[#173F35]/15 pt-3">
-              <span className="mr-1 text-[14px] font-semibold text-[#173F35]">
-                Food preference
-              </span>
-              {[
-                { id: "all", label: "Any" },
-                { id: "veg", label: "Veg" },
-                { id: "nonveg", label: "Non-Veg" },
-              ].map(({ id, label }) => (
-                <button
-                  key={id}
-                  type="button"
-                  aria-pressed={selectedDiet === id}
-                  onClick={() => chooseDiet(id)}
-                  className={`focus-ring min-h-10 rounded-full border px-4 text-[14px] font-semibold whitespace-nowrap transition-colors ${
-                    selectedDiet === id
-                      ? "border-[#173F35] bg-[#173F35] text-[#F7F6F2]"
-                      : "border-transparent bg-[#F7F6F2] text-[#202421] hover:border-[#173F35]"
-                  }`}
-                >
-                  {label}
-                </button>
-              ))}
-            </div>
-
-            {/* M2 discovery belongs with the existing type and diet controls,
-                rather than repeating the collection as a separate card grid. */}
-            <div className="mt-4 border-t border-[#173F35]/15 pt-3" aria-label="Contextual recipe suggestions">
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="mr-1 text-[14px] font-semibold text-[#173F35]">Explore more</span>
-                {[
-                  { id: 'now', label: 'Meal time' },
-                  { id: 'seasonal', label: 'Seasonal / festivals' },
-                  { id: 'region', label: 'Country / cuisine' },
-                  { id: 'editorial', label: 'Editor picks' },
-                ].map((choice) => (
-                  <button key={choice.id} type="button" aria-pressed={smartMode === choice.id}
-                    onClick={() => setSmartMode(choice.id)}
-                    className={`focus-ring min-h-9 rounded-full border px-3 py-1.5 text-[13px] font-semibold transition ${smartMode === choice.id ? 'border-[#173F35] bg-[#173F35] text-white' : 'border-[#BFCDBD] bg-[#F7F6F2] text-[#173F35] hover:border-[#173F35]'}`}
-                  >{choice.label}</button>
-                ))}
+          <div className="ep-recipe-controls">
+            <style>{`
+              .ep-recipe-controls{--erc-forest:#173F35;--erc-clay:#C56C42;--erc-sage:#D7DDCF;--erc-ink:#202421;--erc-porcelain:#F7F6F2;min-width:0;background:var(--erc-porcelain);padding:12px 14px 14px}
+              .ep-recipe-controls .erc-heading{display:flex;align-items:center;justify-content:space-between;gap:20px;margin-bottom:14px;min-width:0}
+              .ep-recipe-controls .erc-eyebrow{display:flex;align-items:center;gap:8px;font-size:13px!important;line-height:1.4!important;font-weight:700;color:#92472B;margin:0 0 5px!important}
+              .ep-recipe-controls .erc-eyebrow:before{content:'';width:22px;height:3px;background:var(--erc-clay);flex:none}
+              .ep-recipe-controls .erc-heading h2{margin:0!important;font-size:clamp(26px,2.5vw,36px)!important;line-height:1.15!important;font-weight:700;letter-spacing:-.035em;color:var(--erc-ink)}
+              .ep-recipe-controls .erc-search{display:flex;align-items:center;gap:9px;width:min(100%,450px);min-width:0;min-height:46px;padding:0 12px;background:#fff;border:1px solid #C8D0C1;border-radius:8px;color:var(--erc-forest)}
+              .ep-recipe-controls .erc-search:focus-within{border-color:var(--erc-forest)}
+              .ep-recipe-controls .erc-search-input{flex:1;min-width:0;width:100%;min-height:44px;border:0!important;box-shadow:none!important;background:transparent!important;padding:8px 0;font-size:15px;outline:none!important;color:var(--erc-ink)}
+              .ep-recipe-controls .erc-clear{display:grid;place-items:center;background:transparent;border:0;padding:5px;flex:none;color:var(--erc-forest);cursor:pointer}
+              .ep-recipe-controls .erc-toolbar{display:flex;flex-wrap:wrap;align-items:center;gap:10px 12px;padding:10px 12px;background:var(--erc-sage);border-top:3px solid var(--erc-clay);border-bottom:1px solid #C7D0BE;min-width:0}
+              .ep-recipe-controls .erc-title{display:flex;align-items:center;gap:7px;flex:none;font-size:15px!important;line-height:1.3!important;font-weight:750!important;margin:0!important;color:var(--erc-forest);white-space:nowrap}
+              .ep-recipe-controls .erc-group{display:flex;align-items:center;gap:7px;min-width:0;flex:1 1 185px}
+              .ep-recipe-controls .erc-category{flex-basis:205px}
+              .ep-recipe-controls .erc-context{flex:1 1 145px}
+              .ep-recipe-controls .erc-label{font-size:13px;font-weight:650;color:var(--erc-forest);white-space:nowrap;flex:none}
+              .ep-recipe-controls .erc-select-wrap{position:relative;flex:1;min-width:0}
+              .ep-recipe-controls .erc-select{box-sizing:border-box;appearance:none;display:block;width:100%;min-width:0;min-height:42px;border:1px solid #BDC8B7;border-radius:6px;background:var(--erc-porcelain);color:var(--erc-ink);padding:8px 29px 8px 10px;font-size:14px;line-height:1.4;text-overflow:ellipsis;cursor:pointer}
+              .ep-recipe-controls .erc-select-wrap>svg{position:absolute;right:10px;top:50%;transform:translateY(-50%);pointer-events:none;color:var(--erc-forest)}
+              .ep-recipe-controls .erc-diets{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:3px;flex:1 1 220px;min-width:0;min-height:42px;background:var(--erc-porcelain);border:1px solid #BDC8B7;border-radius:6px;padding:3px}
+              .ep-recipe-controls .erc-diets button{border:0;background:transparent;border-radius:4px;padding:6px 8px;color:var(--erc-forest);font-size:14px;line-height:1.35;font-weight:650;white-space:nowrap;cursor:pointer}
+              .ep-recipe-controls .erc-diets button[aria-pressed=true]{background:var(--erc-forest);color:#fff}
+              .ep-recipe-controls .erc-diets button[aria-pressed=false]:hover{background:#E4E9DE}
+              .ep-recipe-controls .erc-suggestions{display:flex;align-items:center;flex-wrap:wrap;gap:7px;margin-top:9px;min-width:0}
+              .ep-recipe-controls .erc-suggestion{display:inline-flex;align-items:center;gap:7px;min-height:34px;max-width:100%;min-width:0;border:1px solid #C5D3C3;background:#fff;border-radius:6px;padding:5px 9px;color:var(--erc-forest);font-size:13px;font-weight:600;line-height:1.4}
+              .ep-recipe-controls .erc-suggestion-name{min-width:0;overflow-wrap:anywhere}
+              .ep-recipe-controls .erc-suggestion:hover{border-color:var(--erc-forest)}
+              @media(max-width:1100px){.ep-recipe-controls .erc-toolbar{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}.ep-recipe-controls .erc-title{grid-column:1/-1}.ep-recipe-controls .erc-group{display:flex}.ep-recipe-controls .erc-diets{min-width:0}}
+              @media(max-width:767px){.ep-recipe-controls{padding:10px 8px 12px}.ep-recipe-controls .erc-heading{display:grid;grid-template-columns:minmax(0,1fr);gap:10px;margin-bottom:10px}.ep-recipe-controls .erc-search{width:100%}.ep-recipe-controls .erc-toolbar{padding:9px;gap:9px}.ep-recipe-controls .erc-group{display:block}.ep-recipe-controls .erc-label{display:block;margin-bottom:4px}.ep-recipe-controls .erc-category{grid-column:1/-1}.ep-recipe-controls .erc-diets{grid-column:1/-1;grid-row:3}.ep-recipe-controls .erc-discovery:last-of-type{grid-column:1/-1}.ep-recipe-controls .erc-select{min-height:44px}.ep-recipe-controls .erc-diets button{min-height:36px}.ep-recipe-controls .erc-suggestion{max-width:100%}}
+              @media(max-width:360px){.ep-recipe-controls .erc-toolbar{grid-template-columns:minmax(0,1fr)}.ep-recipe-controls .erc-group{grid-column:1/-1}.ep-recipe-controls .erc-diets{grid-row:auto}}
+            `}</style>
+            <header className="erc-heading">
+              <div className="min-w-0">
+                <p className="erc-eyebrow">EPANTRY recipe collection</p>
+                <h2>Find your next favourite.</h2>
               </div>
-              <div className="mt-3 flex flex-wrap items-center gap-3">
-                {smartMode === 'now' && (
-                  <label className="text-[13px] font-semibold text-[#173F35]">Meal
-                    <select value={smartMeal} onChange={(event) => setSmartMeal(event.target.value)}
-                      className="focus-ring ml-2 min-h-10 rounded-[9px] border border-[#BFCDBD] bg-white px-3 text-[13px]">
-                      {['Breakfast', 'Lunch', 'Snacks', 'Dinner'].map((meal) => <option key={meal}>{meal}</option>)}
-                    </select>
-                  </label>
-                )}
-                {(smartMode === 'region' || smartMode === 'seasonal') && smartRegions.length > 0 && (
-                  <label className="text-[13px] font-semibold text-[#173F35]">Country / cuisine
-                    <select value={smartRegion} onChange={(event) => setSmartRegion(event.target.value)}
-                      className="focus-ring ml-2 min-h-10 max-w-[240px] rounded-[9px] border border-[#BFCDBD] bg-white px-3 text-[13px]">
-                      <option value="">{smartMode === 'region' ? 'Select one' : 'All regions'}</option>
-                      {smartRegions.map((value) => <option key={value} value={value}>{value}</option>)}
-                    </select>
-                  </label>
-                )}
-                <span className="text-[13px] text-[#526B5B]">Suggestions use published recipes and respect your search and food preference.</span>
-              </div>
-              {!loading && smartPreview.length > 0 ? (
-                <div className="mt-3 flex flex-wrap items-center gap-2" aria-label="Matching recipe suggestions">
-                  <span className="mr-1 text-[13px] font-semibold text-[#526B5B]">Suggested:</span>
-                  {smartPreview.map(({ item, host }, index) => {
-                    const reason = smartMode === 'seasonal'
-                      ? editorialEvidence({ item }, new Date(), smartRegion).label
-                      : smartMode === 'region' ? smartRegion
-                        : smartMode === 'editorial' ? 'Editor pick' : smartMeal;
-                    return (
-                      <Link key={`smart-${host ? 'host' : 'recipe'}-${recipeKey(item, index)}`}
-                        to={host ? hostDetailPath(item) : recipePath(item)}
-                        className="focus-ring inline-flex min-h-9 max-w-full items-center gap-2 rounded-full border border-[#C5D3C3] bg-[#F7F6F2] px-3 py-1.5 text-[13px] font-semibold text-[#173F35] hover:border-[#173F35] hover:bg-white"
-                        title={reason ? `${reason}: ${host ? item.title : recipeName(item)}` : (host ? item.title : recipeName(item))}>
-                        <span className="max-w-[210px] truncate">{host ? item.title : recipeName(item)}</span>
-                        <ArrowUpRight size={15} aria-hidden="true" className="shrink-0" />
-                      </Link>
-                    );
-                  })}
-                </div>
-              ) : null}
-            </div>
-          </div>
-
-          {/* Category-aware search; query and diet filter the same results. */}
-          <div className="mt-4">
-            <label className="flex min-h-[54px] items-center gap-3 rounded-[14px] border border-[#DCE0CF] bg-[#F7F6F2] px-4 transition-[border-color,box-shadow] focus-within:border-[#A2B8A7] focus-within:shadow-[0_0_0_3px_rgba(23,63,53,0.08)]">
+            <label className="erc-search">
               <Search
                 size={21}
                 className="shrink-0 text-[#173F35]"
@@ -1601,7 +1412,7 @@ function RecipesPageContent({ initialDiet }) {
                 onBlur={() => setSearchFocused(false)}
                 maxLength={160}
                 placeholder={hint || `Search ${searchScope.toLowerCase()}...`}
-                className="h-[52px] w-full min-w-0 flex-1 border-0 bg-transparent text-base text-[#202421] outline-none focus:outline-none focus-visible:outline-none focus-visible:ring-0 placeholder:text-[#202421]/60"
+                className="erc-search-input"
                 style={{ outline: "none", boxShadow: "none" }}
               />
               {collectionQuery && (
@@ -1612,12 +1423,85 @@ function RecipesPageContent({ initialDiet }) {
                     setCollectionQuery("");
                     setSearchInput("");
                                   }}
-                  className="focus-ring grid h-9 w-9 shrink-0 place-items-center rounded-full bg-[#DCE0CF] text-[#173F35] hover:bg-[#173F35] hover:text-[#F7F6F2]"
+                  className="focus-ring erc-clear"
                 >
                   <X size={17} aria-hidden="true" />
                 </button>
               )}
             </label>
+            </header>
+            <div className="erc-toolbar" role="group" aria-labelledby="recipe-filter-heading">
+              <h3 id="recipe-filter-heading" className="erc-title"><SlidersHorizontal size={19} aria-hidden="true" />Explore by type</h3>
+              <div className="erc-group erc-category">
+                <span className="erc-label">Category</span>
+                <RecipeCategorySelect groups={recipeCategoryGroups} currentId={selectedCollection} onSelect={chooseCollection} />
+              </div>
+              <div className="erc-diets" role="group" aria-label="Food preference">
+                {[
+                  { id: "all", label: "Any" },
+                  { id: "veg", label: "Veg" },
+                  { id: "nonveg", label: "Non-Veg" },
+                ].map(({ id, label }) => (
+                  <button key={id} type="button" className="focus-ring" aria-pressed={selectedDiet === id} onClick={() => chooseDiet(id)}>{label}</button>
+                ))}
+              </div>
+              <div className="erc-group erc-discovery">
+                <span className="erc-label">Explore more</span>
+                <div className="erc-select-wrap">
+                  <select className="erc-select focus-ring" aria-label="Explore more" value={smartMode} onChange={(event) => setSmartMode(event.target.value)}>
+                    <option value="now">Meal time</option>
+                    <option value="seasonal">Seasonal / festivals</option>
+                    <option value="region">Country / cuisine</option>
+                    <option value="editorial">Editor picks</option>
+                  </select>
+                  <ChevronDown size={15} aria-hidden="true" />
+                </div>
+              </div>
+              {smartMode === 'now' && (
+                <div className="erc-group erc-context">
+                  <span className="erc-label">Meal</span>
+                  <div className="erc-select-wrap">
+                    <select className="erc-select focus-ring" aria-label="Meal" value={smartMeal} onChange={(event) => setSmartMeal(event.target.value)}>
+                      {['Breakfast', 'Lunch', 'Snacks', 'Dinner'].map((meal) => <option key={meal}>{meal}</option>)}
+                    </select>
+                    <ChevronDown size={15} aria-hidden="true" />
+                  </div>
+                </div>
+              )}
+              {(smartMode === 'region' || smartMode === 'seasonal') && smartRegions.length > 0 && (
+                <div className="erc-group erc-context">
+                  <span className="erc-label">Cuisine</span>
+                  <div className="erc-select-wrap">
+                    <select className="erc-select focus-ring" aria-label="Country / cuisine" value={smartRegion} onChange={(event) => setSmartRegion(event.target.value)}>
+                      <option value="">{smartMode === 'region' ? 'Select one' : 'All regions'}</option>
+                      {smartRegions.map((value) => <option key={value} value={value}>{value}</option>)}
+                    </select>
+                    <ChevronDown size={15} aria-hidden="true" />
+                  </div>
+                </div>
+              )}
+              <span className="sr-only">Suggestions use published recipes and respect your search and food preference.</span>
+            </div>
+              {!loading && smartPreview.length > 0 ? (
+                <div className="erc-suggestions" aria-label="Matching recipe suggestions">
+                  <span className="mr-1 text-[13px] font-semibold text-[#526B5B]">Suggested:</span>
+                  {smartPreview.map(({ item, host }, index) => {
+                    const reason = smartMode === 'seasonal'
+                      ? editorialEvidence({ item }, new Date(), smartRegion).label
+                      : smartMode === 'region' ? smartRegion
+                        : smartMode === 'editorial' ? 'Editor pick' : smartMeal;
+                    return (
+                      <Link key={`smart-${host ? 'host' : 'recipe'}-${recipeKey(item, index)}`}
+                        to={host ? hostDetailPath(item) : recipePath(item)}
+                        className="focus-ring erc-suggestion"
+                        title={reason ? `${reason}: ${host ? item.title : recipeName(item)}` : (host ? item.title : recipeName(item))}>
+                        <span className="erc-suggestion-name">{host ? item.title : recipeName(item)}</span>
+                        <ArrowUpRight size={15} aria-hidden="true" className="shrink-0" />
+                      </Link>
+                    );
+                  })}
+                </div>
+              ) : null}
           </div>
 
           {(selectedCollection === "all" || selectedCollection === "restaurant") && eligibleRestaurantRecipes.length > 0 && (
@@ -1714,7 +1598,6 @@ function RecipesPageContent({ initialDiet }) {
             <>
               <div className="mt-7 flex items-center justify-between border-b border-[#D7DDCF] pb-3">
                 <h2 className="text-[22px] font-bold text-[#173F35] sm:text-[26px]">Explore recipes</h2>
-                <span className="text-[13px] font-medium text-[#66766C]">Host & EPANTRY favourites</span>
               </div>
               <div className="mt-4 grid grid-cols-2 items-stretch gap-3 md:grid-cols-3 lg:grid-cols-4 lg:gap-5">
                 {visibleRecipes.map(({ item, restaurant, host }, index) => (
