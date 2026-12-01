@@ -1176,6 +1176,43 @@ async function publicListingWithIngredientIdentities(record) {
 
 // Public read model: only Super-Admin-approved packets, no private cost, stock,
 // Host service area, raw evidence notes or unrelated draft data is returned.
+// Grocery collection only: compact approved card facts, never private operational data.
+// Both sources are paginated; the page can merge by exact published identity, not names.
+router.get('/public/grocery-collection', wrap(async (req, res) => {
+  const page = Math.max(1, Math.floor(Number(req.query?.page) || 1))
+  const limit = Math.max(1, Math.min(100, Math.floor(Number(req.query?.limit) || 100)))
+  if (!Number.isSafeInteger(page) || page > 1000000) problem('Invalid page.')
+  const filter = publicHostListingFilter()
+  filter.$and.push({ $or: [
+    { publishedPacket: { $exists: true, $ne: null }, publishedType: 'grocery' },
+    { publishedPacket: { $exists: true, $ne: null }, publishedType: null, 'publishedPacket.type': 'grocery' },
+    { publishedPacket: { $exists: true, $ne: null }, publishedType: null, 'publishedPacket.type': null, type: 'grocery' },
+    { publishedPacket: null, type: 'grocery' },
+  ] })
+  const [rows, hostTotal, catalog] = await Promise.all([
+    HostUnifiedListingPacket.find(filter).select('_id type title packet publishedPacket publishedTitle publishedType approvedAt publicSlug').sort({ approvedAt: -1, _id: -1 }).skip((page - 1) * limit).limit(limit).lean(),
+    HostUnifiedListingPacket.countDocuments(filter),
+    listPublicProducts({ page, limit, includeBrowseCategory: true }),
+  ])
+  const listings = rows.map(row => {
+    const approved = publishedHostRecord(row)
+    if (approved.type !== 'grocery') return null
+    const packet = approved.packet || {}
+    const selling = packet.selling || {}
+    return {
+      id: String(row._id), title: approved.title, image: packet.images?.[0] || '',
+      brandName: packet.brandName || '', productFamily: packet.productFamily || '', grocerySubcategory: packet.grocerySubcategory || '',
+      grocerySubcategoryOther: packet.grocerySubcategoryOther || '',
+      dietary: packet.dietary || '', packQuantity: selling.packQuantity ?? null,
+      packUnit: selling.packUnit || '', declaredPrice: selling.salePrice ?? null,
+      declaredListPrice: selling.listPrice ?? null,
+      catalogProductVersionId: objectId(packet.catalogProductVersionId) ? String(packet.catalogProductVersionId) : null,
+    }
+  }).filter(Boolean)
+  respond(res, { listings, products: catalog.products,
+    pages: Math.max(Math.ceil(hostTotal / limit), catalog.pagination.pages), page })
+}))
+
 router.get('/public/host-listings', wrap(async (req, res) => {
   const category = String(req.query?.category || '').trim().toLowerCase()
   const type = String(req.query?.type || '').trim().toLowerCase()

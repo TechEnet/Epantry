@@ -19,166 +19,206 @@ import EmptyState from '../../../components/common/EmptyState'
 import { openAvailabilityNotifyModal } from '../../notifications/components/AvailabilityNotifyModal'
 import { recordCustomerSearchDemand } from '../../search/services/search.service'
 import { recordWebsiteAction } from '../../websiteAnalytics/websiteAnalytics.client'
-import useGroceryCatalog from '../hooks/useGroceryCatalog'
-import { listPublicHostListings } from '../../host/services/hostUnifiedListing.service'
+import { apiClient } from '../../../api/apiClient'
+import { getProductFoodIntelligence } from '../../foodIntelligence/services/foodIntelligence.service'
 
-const INITIAL_BATCH = 24
+const INITIAL_BATCH = 100
 const DESKTOP_REVEAL = 12
 const MOBILE_REVEAL = 4
-
-function productKey(product) {
-  return String(product?.productVersionId || product?.id || product?._id || product?.slug || '')
+const TYPE_OPTIONS = [
+  ['vegetables','Vegetables & greens'], ['fruits','Fruits'], ['herbs','Fresh herbs'], ['mushrooms','Mushrooms'],
+  ['meat_poultry','Meat & poultry'], ['seafood','Fish & seafood'], ['eggs','Eggs'], ['dairy','Milk, dairy & cheese'],
+  ['plant_based','Plant-based alternatives'], ['grains_rice','Rice & grains'], ['pulses_legumes','Pulses, beans & lentils'],
+  ['flour_baking','Flour & baking essentials'], ['nuts_seeds','Nuts, seeds & dried fruits'], ['sugar_sweeteners','Sugar & sweeteners'],
+  ['spices_condiments','Spices, sauces & condiments'], ['oils_ghee','Cooking oil & ghee'], ['pasta_noodles','Pasta & noodles'],
+  ['canned_jarred','Canned & jarred food'], ['packaged_snacks','Packaged snacks'], ['packaged_food','Other packaged food'],
+  ['ready_to_eat','Ready-to-eat & instant meals'], ['frozen_food','Frozen food'], ['bakery_bread','Bread & bakery'],
+  ['confectionery','Chocolate & confectionery'], ['beverages','Beverages'], ['tea_coffee','Tea & coffee'], ['other_grocery','Other groceries'],
+]
+const CATEGORY_ALIASES = {'rice-grains':'grains_rice','spices-condiments':'spices_condiments','oils-fats':'oils_ghee','sweeteners-syrups':'sugar_sweeteners','tea-coffee':'tea_coffee','pantry-staples':'other_grocery','meat-poultry':'meat_poultry','meat-and-poultry':'meat_poultry','fish-seafood':'seafood','fish-and-seafood':'seafood','vegetables-greens':'vegetables'}
+const text = (value) => String(value ?? '').trim()
+const normalized = (value) => text(value).normalize('NFKC').toLowerCase().replace(/\s+/g,' ')
+function realBrand(name, slug = '') {
+  const value = text(name)
+  return /^(?:epantry[- ]host(?:\b|[-_])|host[- ]kitchen(?:\b|[-_])|host grocery$)/i.test(value) || /^epantry-host-/i.test(slug) ? '' : value
 }
-
-function productName(product) {
-  return String(product?.displayName || 'Grocery product').trim()
+function dietOf(value) {
+  const key = normalized(value).replace(/[\s-]+/g,'_')
+  if (['vegetarian','vegan','veg'].includes(key)) return 'veg'
+  if (['non_vegetarian','nonveg','non_veg','eggitarian','eggetarian'].includes(key)) return 'nonveg'
+  return ''
 }
-
-function productImage(product) {
-  return product?.image?.url || product?.images?.[0]?.url || ''
+function approvedDiet(intelligence) {
+  if (!intelligence || intelligence.available === false) return ''
+  const diets = new Set((Array.isArray(intelligence.dietary) ? intelligence.dietary : [])
+    .filter(row => row?.eligible === true || row?.status === 'eligible')
+    .map(row => dietOf(row.key || row.ruleKey)).filter(Boolean))
+  return diets.size === 1 ? [...diets][0] : ''
 }
-
-function productPath(product) {
-  return `/grocery/product/${encodeURIComponent(product?.slug || '')}`
+function priceValue(value) {
+  if (value == null || text(value) === '' || typeof value === 'boolean') return null
+  const number = Number(value)
+  return Number.isFinite(number) && number >= 0 ? number : null
 }
-
-// A Host-approved listing may also have a published catalog product. Show it
-// only once on this page: keep the catalog card, which has the product route.
-function groceryIdentityKey(value) {
-  return String(value || '')
-    .normalize('NFKD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .toLowerCase()
-    .replace(/(\d)([a-z])/g, '$1 $2')
-    .replace(/[^a-z0-9]+/g, ' ')
-    .trim()
-    .replace(/\s+/g, ' ')
+function money(value) { return new Intl.NumberFormat('en-IN',{style:'currency',currency:'INR',maximumFractionDigits:2,minimumFractionDigits:0}).format(value) }
+function quantityLabel(value, unit) {
+  return value != null && text(value) !== '' && Number(value) > 0 && text(unit) ? `${value} ${unit}` : ''
 }
-
-function uniqueHostGrocerySpotlights(hostListings, catalogProducts) {
-  const catalogNames = new Set(catalogProducts.map((product) => groceryIdentityKey(productName(product))).filter(Boolean))
-  const catalogPacks = new Set(catalogProducts.map((product) => String(product?.packId || '').trim()).filter(Boolean))
-  const catalogPaths = new Set(catalogProducts.filter((product) => product?.slug).map(productPath))
+function catalogCategory(product) {
+  const slug = text(product.category?.slug)
+  const direct = CATEGORY_ALIASES[slug] || slug.replace(/-/g,'_')
+  if (TYPE_OPTIONS.some(([key]) => key === direct)) return direct
+  const description = normalized(`${product.category?.name || ''} ${product.displayName || ''}`)
+  if (/\b(chicken|poultry|mutton|beef|pork|turkey|meat)\b/.test(description)) return 'meat_poultry'
+  if (/\b(seafood|fish|salmon|prawn|shrimp|tuna)\b/.test(description)) return 'seafood'
+  if (/\beggs?\b/.test(description)) return 'eggs'
+  return CATEGORY_ALIASES[product.browseCategorySlug] || product.browseCategorySlug || 'other_grocery'
+}
+function mergeGroceries(listings, products) {
+  const byVersion = new Map(products.map(row => [String(row.productVersionId || row.id), row]))
+  const byFamily = new Map(products.filter(row => row.family?.slug).map(row => [row.family.slug,row]))
+  const covered = new Set()
+  const result = []
   const seen = new Set()
-
-  return hostListings.filter((listing) => {
-    const listingName = groceryIdentityKey(listing?.title)
-    const listingPack = String(listing?.canonicalPackId || '').trim()
-    const listingPath = String(listing?.marketplaceProductPath || '').trim()
-    if ((listingPack && catalogPacks.has(listingPack)) ||
-        (listingPath && catalogPaths.has(listingPath)) ||
-        (listingName && catalogNames.has(listingName))) return false
-
-    const listingKey = String(listing?.id || listing?.slug || listingName)
-    if (seen.has(listingKey)) return false
-    seen.add(listingKey)
-    return true
-  }).slice(0, 4)
+  for (const row of listings) {
+    if (!row.id || seen.has(row.id)) continue
+    seen.add(row.id)
+    const linked = byVersion.get(String(row.catalogProductVersionId || '')) || byFamily.get(`epantry-listing-${row.id}`)
+    if (linked) covered.add(String(linked.productVersionId || linked.id))
+    const category = row.grocerySubcategory === 'other_grocery' && text(row.grocerySubcategoryOther)
+      ? `custom:${normalized(row.grocerySubcategoryOther)}` : row.grocerySubcategory || (linked ? catalogCategory(linked) : 'other_grocery')
+    result.push({ key:`host:${row.id}`, title:text(row.title) || 'Grocery product', image:text(row.image) || linked?.image?.url || '',
+      path:linked?.slug ? `/grocery/product/${encodeURIComponent(linked.slug)}` : `/explore/host-listings?category=grocery&item=${encodeURIComponent(row.id)}`,
+      brand:realBrand(row.brandName) || (linked ? realBrand(linked.brand?.name,linked.brand?.slug) : ''),
+      brandSlug:linked && realBrand(linked.brand?.name,linked.brand?.slug) && (!realBrand(row.brandName) || normalized(row.brandName) === normalized(linked.brand?.name)) ? linked.brand.slug : '',
+      searchText:[row.productFamily,linked?.family?.name,linked?.variant?.name,linked?.pack?.name].filter(Boolean).join(' '),
+      category, categoryLabel:category.startsWith('custom:') ? text(row.grocerySubcategoryOther) : '',
+      quantity:quantityLabel(row.packQuantity,row.packUnit) || quantityLabel(linked?.netQuantity?.value,linked?.netQuantity?.unit),
+      price:priceValue(row.declaredPrice), listPrice:priceValue(row.declaredListPrice), diet:dietOf(row.dietary), versionId:linked?.productVersionId || null })
+  }
+  for (const row of products) {
+    const id = String(row.productVersionId || row.id || '')
+    if (!id || !row.slug || covered.has(id) || seen.has(`catalog:${id}`) || row.category?.slug === 'epantry-ready-made-food') continue
+    // Managed synthetic identities without an approved public listing must not leak into this collection.
+    if (/^epantry-listing-/.test(row.family?.slug || '') || /^epantry-host-/.test(row.brand?.slug || '')) continue
+    seen.add(`catalog:${id}`)
+    result.push({key:`catalog:${id}`,title:text(row.displayName) || 'Grocery product',image:row.image?.url || '',path:`/grocery/product/${encodeURIComponent(row.slug)}`,
+      brand:realBrand(row.brand?.name,row.brand?.slug),brandSlug:row.brand?.slug || '',searchText:[row.family?.name,row.variant?.name,row.pack?.name].filter(Boolean).join(' '),category:catalogCategory(row),quantity:quantityLabel(row.netQuantity?.value,row.netQuantity?.unit),
+      price:null,listPrice:null,diet:'',versionId:id})
+  }
+  return result.sort((a,b) => a.title.localeCompare(b.title,'en',{numeric:true,sensitivity:'base'}) || a.key.localeCompare(b.key))
+}
+function DietaryMark({diet}) {
+  if (!diet) return null
+  const colour = diet === 'veg' ? '#16803D' : '#8B3F27'
+  return <span className="egc-diet-mark" title={diet === 'veg' ? 'Vegetarian' : 'Non-vegetarian'}><svg viewBox="0 0 24 24" width="21" height="21" role="img" aria-label={diet === 'veg' ? 'Vegetarian' : 'Non-vegetarian'}><rect x="2" y="2" width="20" height="20" fill="white" stroke={colour} strokeWidth="1.8"/>{diet === 'veg' ? <circle cx="12" cy="12" r="6" fill={colour}/> : <path d="M12 5 L19 18 H5 Z" fill={colour}/>}</svg></span>
+}
+function GroceryTile({product,diet}) {
+  const discount = product.price !== null && product.listPrice !== null && product.listPrice > product.price
+  return <Link to={product.path} aria-label={`View ${product.title}`} className="ep-grocery-tile egc-tile focus-ring group">
+    <div className="egc-photo">
+      <DietaryMark diet={diet}/>
+      {product.image ? <img src={product.image} {...publicImageProps(product.image,{widths:[320,480,720],sizes:'(max-width: 767px) 48vw, (max-width: 900px) 32vw, (max-width: 1359px) 24vw, 16vw'})} alt={product.title} loading="lazy" className="egc-image"/> : <div className="egc-image-empty"><Grid3X3 size={36} aria-label="Image unavailable"/></div>}
+    </div>
+    <div className="egc-tile-info">
+      <h3 className="ep-grocery-name">{product.title}</h3>
+      <p className="egc-quantity">{product.quantity || 'Quantity not specified'}</p>
+      <div className="egc-price">
+        {discount && <del className="egc-list-price">{money(product.listPrice)}</del>}
+        <span className="egc-selling">{product.price === null ? 'Check price' : money(product.price)}</span>
+      </div>
+    </div>
+  </Link>
 }
 
-function GroceryTile({ product }) {
-  const title = productName(product)
-  const category = product?.category?.name || 'Grocery'
-  const brand = product?.brand?.name || ''
-  const quantity = product?.netQuantity?.display || product?.netQuantity?.label || product?.pack?.name || ''
-  const image = productImage(product)
-
-  return (
-    <Link
-      to={productPath(product)}
-      aria-label={`View grocery product: ${title}`}
-      className="focus-ring group flex h-full min-w-0 flex-col overflow-hidden rounded-[16px] border border-[#DCE0CF] bg-[#F7F6F2] shadow-[0_8px_28px_rgba(32,36,33,0.07)] transition-[transform,box-shadow,border-color] duration-300 hover:-translate-y-1 hover:border-[#173F35]/35 hover:shadow-[0_18px_44px_rgba(32,36,33,0.13)] focus-visible:ring-2 focus-visible:ring-[#173F35]"
-    >
-      <div className="relative aspect-[4/3] w-full overflow-hidden bg-[#F7F6F2] lg:aspect-[3/2]">
-        {image ? (
-          <img
-            src={image}
-            {...publicImageProps(image, { widths: [320, 480, 720], sizes: "(max-width: 640px) 92vw, (max-width: 1024px) 45vw, 24vw" })}
-            alt={product?.image?.alt || title}
-            loading="lazy"
-            className="h-full w-full object-contain p-3 transition-transform duration-500 group-hover:scale-[1.035] motion-reduce:transform-none sm:p-4"
-          />
-        ) : (
-          <div className="flex h-full w-full items-center justify-center bg-[#DCE0CF]/50 text-[#173F35]">
-            <Grid3X3 size={38} aria-label="Product image unavailable" />
-          </div>
-        )}
-      </div>
-      <div className="flex min-h-[86px] flex-1 items-center justify-between gap-2.5 border-t border-[#DCE0CF] px-3.5 py-3 sm:px-4">
-        <div className="min-w-0 flex-1">
-          <p className="truncate text-[14px] font-medium text-[#173F35]">{category}</p>
-          <h3 className="mt-1 line-clamp-2 text-[18px] font-bold leading-tight tracking-[-0.025em] text-[#202421]">{title}</h3>
-          {(brand || quantity) && (
-            <p className="mt-1 truncate text-[14px] text-[#202421]/70">
-              {[brand, quantity].filter(Boolean).join(' · ')}
-            </p>
-          )}
-        </div>
-        <span aria-hidden="true" className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-[#173F35] text-[#F7F6F2] transition-transform duration-200 group-hover:translate-x-0.5">
-          <ArrowUpRight size={18} />
-        </span>
-      </div>
-    </Link>
-  )
-}
-
-// The native select remains keyboard-accessible. Its selected text is drawn
-// separately to prevent long category/brand names being clipped by Safari.
-function AdaptiveSelect({ label, value, options, onChange, disabled = false }) {
-  const selection = options.find((option) => option.value === value)
-  const shown = selection?.label || label
-  return (
-    <label className={`focus-within:ring-2 focus-within:ring-[#173F35]/25 relative inline-flex min-h-11 w-max max-w-none shrink-0 items-center rounded-full border transition-colors duration-200 focus-within:border-[#173F35] ${value ? 'border-[#173F35] bg-[#173F35] text-[#F7F6F2]' : 'border-transparent bg-[#F7F6F2] text-[#202421] hover:border-[#173F35]'}`}>
-      <span aria-hidden="true" className="block whitespace-nowrap py-2.5 pl-3.5 pr-9 text-[14px] font-semibold leading-5">{shown}</span>
-      <select
-        aria-label={label}
-        disabled={disabled}
-        value={value}
-        onChange={(event) => onChange(event.target.value)}
-        className="absolute inset-0 z-10 h-full w-full cursor-pointer appearance-none rounded-full border-0 opacity-0 disabled:cursor-wait"
-      >
-        <option value="">{label}</option>
-        {options.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
-      </select>
-      <ChevronDown size={15} aria-hidden="true" className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2" />
-    </label>
-  )
+// Native select retains keyboard access and mobile system picker behaviour.
+function AdaptiveSelect({ label, value, options, onChange, disabled = false, emptyLabel = label }) {
+  return <div className="egc-select-wrap">
+    <select aria-label={label} disabled={disabled} value={value} onChange={event=>onChange(event.target.value)} className="egc-select">
+      <option value="">{emptyLabel}</option>
+      {options.map(option=><option key={option.value} value={option.value}>{option.label}</option>)}
+    </select>
+    <ChevronDown size={16} aria-hidden="true" className="egc-select-chevron"/>
+  </div>
 }
 
 export default function GroceryPage() {
-  const [hostGroceryListings, setHostGroceryListings] = useState([])
-  useEffect(() => {
-    let mounted = true
-    listPublicHostListings('grocery').then((data) => { if (mounted) setHostGroceryListings(data?.listings || []) })
-      .catch(() => { if (mounted) setHostGroceryListings([]) })
-    return () => { mounted = false }
-  }, [])
   const [searchParams] = useSearchParams()
   const initialQuery = searchParams.get('q') || ''
-  const {
-    products,
-    categories,
-    brands,
-    search,
-    categorySlug,
-    brandSlug,
-    page,
-    pagination,
-    loading,
-    filtersLoading,
-    error,
-    setSearch,
-    setCategorySlug,
-    setBrandSlug,
-    setPage,
-    resetFilters,
-  } = useGroceryCatalog({
-    initialSearch: initialQuery,
-    initialCategorySlug: searchParams.get('category') || '',
-    initialBrandSlug: searchParams.get('brand') || '',
-    initialLimit: INITIAL_BATCH,
-    appendPages: true,
-  })
+  const [search,setSearch] = useState(initialQuery)
+  const initialCategory = searchParams.get('category') || ''
+  const [categorySlug,setCategorySlug] = useState(CATEGORY_ALIASES[initialCategory] || initialCategory)
+  const [brandSlug,setBrandSlug] = useState(searchParams.get('brand') || '')
+  const [dietFilter,setDietFilter] = useState('')
+  const [rows,setRows] = useState([])
+  const [dietResults,setDietResults] = useState({})
+  const [loading,setLoading] = useState(true)
+  const [dietLoading,setDietLoading] = useState(false)
+  const [error,setError] = useState('')
+  const [reload,setReload] = useState(0)
+  useEffect(() => {
+    let active = true
+    const controller = new AbortController()
+    async function load() {
+      setLoading(true); setError(''); setDietResults({})
+      const listings = [], products = []
+      try {
+        let page = 1, pages = 1
+        do {
+          const response = await apiClient.get('/public/grocery-collection', {params:{page,limit:INITIAL_BATCH},signal:controller.signal})
+          if (!active) return
+          const data = response?.data?.data ?? response?.data
+          if (!Array.isArray(data?.listings) || !Array.isArray(data?.products) || !Number.isSafeInteger(data?.pages)) throw new Error('Unable to load groceries.')
+          listings.push(...data.listings); products.push(...data.products)
+          pages = data.pages; page += 1
+        } while (page <= pages)
+        if (!active) return
+        setRows(mergeGroceries(listings,products)); setLoading(false)
+      } catch (cause) {
+        if (active) { setRows([]); setError(cause?.response?.data?.message || 'Unable to load groceries. Please try again.'); setLoading(false) }
+      }
+    }
+    load()
+    return () => { active = false; controller.abort() }
+  },[reload])
+  // Resolve missing canonical dietary evidence via the existing public service, in small batches.
+  useEffect(() => {
+    if (loading || error) return undefined
+    let active = true
+    const ids = [...new Set(rows.filter(row => !row.diet && row.versionId && row.key.startsWith('catalog:')).map(row => row.versionId))]
+    async function resolve() {
+      setDietLoading(ids.length > 0)
+      for (let i=0; i<ids.length && active; i+=6) {
+        const results = await Promise.all(ids.slice(i,i+6).map(async id => {
+          try { return [id,approvedDiet(await getProductFoodIntelligence(id))] } catch { return [id,''] }
+        }))
+        if (active) setDietResults(previous => ({...previous,...Object.fromEntries(results)}))
+      }
+      if (active) setDietLoading(false)
+    }
+    resolve()
+    return () => { active = false }
+  },[rows,loading,error])
+  const dietFor = row => row.diet || (row.key.startsWith('catalog:') ? dietResults[row.versionId] : '') || ''
+  const categories = useMemo(() => {
+    const options = new Map(TYPE_OPTIONS)
+    rows.forEach(row => { if (row.categoryLabel) options.set(row.category,row.categoryLabel) })
+    return [...options].map(([slug,name])=>({slug,name}))
+  },[rows])
+  const brands = useMemo(() => {
+    const unique = new Map()
+    rows.forEach(row => { if (row.brand && !unique.has(normalized(row.brand))) unique.set(normalized(row.brand),row.brand) })
+    return [...unique].map(([slug,name])=>({slug,name})).sort((a,b)=>a.name.localeCompare(b.name))
+  },[rows])
+  // Existing external brand links use slugs; resolve them to the actual display brand.
+  const effectiveBrand = brands.find(row => row.slug === brandSlug || row.slug.replace(/[^a-z0-9]+/g,'-') === brandSlug)?.slug || normalized(rows.find(row => row.brand && row.brandSlug === brandSlug && brandSlug)?.brand) || brandSlug
+  const products = useMemo(() => rows.filter(row => {
+    const selectedCategory = !categorySlug || row.category === categorySlug || (categorySlug === 'other_grocery' && row.category.startsWith('custom:'))
+    const query = normalized(search)
+    return selectedCategory && (!effectiveBrand || normalized(row.brand) === effectiveBrand) &&
+      (!query || normalized(`${row.title} ${row.brand} ${row.quantity} ${row.searchText}`).includes(query)) &&
+      (!dietFilter || (row.diet || (row.key.startsWith('catalog:') ? dietResults[row.versionId] : '')) === dietFilter)
+  }),[rows,search,categorySlug,effectiveBrand,dietFilter,dietResults])
 
   const collectionRef = useRef(null)
   const unavailableSearchRef = useRef('')
@@ -202,7 +242,7 @@ export default function GroceryPage() {
   }, [])
 
   // One card batch at a time; changing filters starts from the first batch.
-  const filterSignature = `${categorySlug}\u0001${brandSlug}`
+  const filterSignature = `${categorySlug}\u0001${brandSlug}\u0001${dietFilter}`
   useEffect(() => { setVisibleCount(revealSize) }, [filterSignature, revealSize])
 
   // The collection input searches the server's real category/brand-filtered
@@ -216,15 +256,9 @@ export default function GroceryPage() {
     return () => window.clearTimeout(timer)
   }, [collectionQuery, search, revealSize, setSearch])
 
-  const primaryCategories = categories.slice(0, 4)
-  const extraCategories = categories.slice(4).map((category) => ({
-    value: category.slug,
-    label: category.name,
-  }))
-  const brandOptions = brands.map((brand) => ({ value: brand.slug, label: brand.name }))
-  const extraSelected = extraCategories.some((item) => item.value === categorySlug) ? categorySlug : ''
-  const chosenCategory = categories.find((item) => item.slug === categorySlug)
-  const chosenBrand = brands.find((item) => item.slug === brandSlug)
+  const brandOptions = brands.map(row => ({value:row.slug,label:row.name}))
+  const chosenCategory = categories.find(item => item.slug === categorySlug)
+  const chosenBrand = brands.find(item => item.slug === effectiveBrand)
   const searchScope = chosenCategory?.name || (chosenBrand?.name ? `${chosenBrand.name} products` : 'groceries')
 
   const suggestions = useMemo(() => {
@@ -262,14 +296,14 @@ export default function GroceryPage() {
 
   useEffect(() => {
     const query = search.trim().toLowerCase()
-    if (loading || error || query.length < 2 || products.length || categorySlug || brandSlug) {
+    if (loading || error || query.length < 2 || products.length || categorySlug || brandSlug || dietFilter) {
       if (products.length || !query) unavailableSearchRef.current = ''
       return
     }
     if (unavailableSearchRef.current === query) return
     unavailableSearchRef.current = query
     openAvailabilityNotifyModal({ query, displayName: search.trim(), source: 'search' })
-  }, [loading, error, search, products.length, categorySlug, brandSlug])
+  }, [loading, error, search, products.length, categorySlug, brandSlug, dietFilter])
 
   function scrollToCollection() {
     collectionRef.current?.scrollIntoView({
@@ -314,30 +348,16 @@ export default function GroceryPage() {
   }
 
   function clearEverything() {
-    resetFilters()
+    setSearch(''); setCategorySlug(''); setBrandSlug(''); setDietFilter('')
     setHeroSearch('')
     setCollectionQuery('')
     setVisibleCount(revealSize)
   }
 
-  // Keep recently approved Host-only listings, but do not show the same
-  // product twice when its published catalog card already exists below.
-  const recentHostGroceries = useMemo(
-    () => uniqueHostGrocerySpotlights(hostGroceryListings, products),
-    [hostGroceryListings, products],
-  )
-
-  const total = Number(pagination?.total) || 0
-  const totalPages = Number(pagination?.pages) || 0
-  const visibleProducts = products.slice(0, visibleCount)
-  const canViewMore = visibleCount < products.length || (page < totalPages)
-
-  function handleViewMore() {
-    if (loading) return
-    const nextCount = visibleCount + revealSize
-    setVisibleCount(nextCount)
-    if (nextCount > products.length && page < totalPages) setPage(page + 1)
-  }
+  const total = products.length
+  const visibleProducts = products.slice(0,visibleCount)
+  const canViewMore = visibleCount < total
+  function handleViewMore() { if (!loading) setVisibleCount(count => count + revealSize) }
 
   return (
     <main className="min-h-screen bg-[#F7F6F2] text-[#202421]">
@@ -373,76 +393,97 @@ export default function GroceryPage() {
         </button>
       </section>
 
-      <section ref={collectionRef} className="scroll-mt-[70px] border-t border-[#DCE0CF] bg-[#F7F6F2] py-10 sm:py-14" aria-labelledby="grocery-collection-heading">
+      <section ref={collectionRef} className="ep-grocery-collection scroll-mt-[70px]" aria-labelledby="grocery-collection-heading">
+        <style>{`
+          .ep-grocery-collection{--egc-clay:#C56C42;--egc-forest:#173F35;--egc-porcelain:#F7F6F2;--egc-sage:#D7DDCF;--egc-ink:#202421;--egc-line:#D7DDCF;--egc-muted:#526257;background:var(--egc-porcelain);padding:30px 0 38px}
+          .ep-grocery-collection .egc-heading{display:flex;align-items:center;justify-content:space-between;gap:24px;margin-bottom:15px}
+          .ep-grocery-collection .egc-eyebrow{display:flex;align-items:center;gap:8px;font-size:13px;font-weight:700;color:#92472B;margin:0 0 5px}
+          .ep-grocery-collection .egc-eyebrow:before{content:'';width:22px;height:3px;background:var(--egc-clay)}
+          .ep-grocery-collection #grocery-collection-heading{margin:0!important;font-size:clamp(26px,2.5vw,36px)!important;line-height:1.15!important;font-weight:700!important;letter-spacing:-.035em;color:var(--egc-ink)}
+          .ep-grocery-collection .egc-search{width:min(100%,450px);min-width:0;margin:0}
+          .ep-grocery-collection .egc-search-field{display:flex;align-items:center;gap:9px;padding:0 12px;min-height:46px;background:#fff;border:1px solid #C8D0C1;border-radius:8px;color:var(--egc-forest)}
+          .ep-grocery-collection .egc-search-field:focus-within{border-color:var(--egc-forest)}
+          .ep-grocery-collection .egc-search-field input{flex:1;min-width:0;width:100%;min-height:44px;border:0!important;box-shadow:none!important;background:transparent!important;padding:8px 0;font-size:15px;outline:none!important;color:var(--egc-ink)}
+          .ep-grocery-collection .egc-search-field svg{flex-shrink:0}
+          .ep-grocery-collection .egc-search-field button{border:0;background:transparent;padding:5px;display:grid;place-items:center;color:var(--egc-forest);cursor:pointer}
+          .ep-grocery-collection .egc-filterbar{display:grid;grid-template-columns:auto minmax(180px,1.2fr) minmax(145px,.85fr) minmax(225px,1fr) auto;align-items:center;gap:12px;padding:10px 14px;background:var(--egc-sage);border-top:3px solid var(--egc-clay);border-bottom:1px solid #C7D0BE}
+          .ep-grocery-collection .egc-filter-title{display:flex;align-items:center;gap:8px;color:var(--egc-forest);font-size:15px!important;line-height:1.3!important;font-weight:750!important;margin:0!important;white-space:nowrap}
+          .ep-grocery-collection .egc-filter-title svg{flex-shrink:0}
+          .ep-grocery-collection .egc-filter-group{min-width:0;display:flex;align-items:center;gap:8px}
+          .ep-grocery-collection .egc-filter-label{font-size:13px;font-weight:650;color:var(--egc-forest);white-space:nowrap}
+          .ep-grocery-collection .egc-select-wrap{position:relative;min-width:0;flex:1}
+          .ep-grocery-collection .egc-select{box-sizing:border-box;display:block;appearance:none;width:100%;min-width:0;min-height:42px;border:1px solid #BDC8B7;border-radius:6px;background:var(--egc-porcelain);color:var(--egc-ink);padding:8px 29px 8px 10px;font-size:14px;line-height:1.4;text-overflow:ellipsis;cursor:pointer}
+          .ep-grocery-collection .egc-select:disabled{opacity:.65;cursor:wait}
+          .ep-grocery-collection .egc-select-chevron{position:absolute;right:9px;top:50%;transform:translateY(-50%);pointer-events:none;color:var(--egc-forest)}
+          .ep-grocery-collection .egc-diets{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:2px;background:var(--egc-porcelain);border:1px solid #BDC8B7;padding:3px;border-radius:7px;min-width:0;width:100%}
+          .ep-grocery-collection .egc-diets button{display:flex;align-items:center;justify-content:center;min-height:34px;padding:4px 7px;border:0;border-radius:4px;background:transparent;color:var(--egc-forest);font-size:13px;font-weight:650;white-space:nowrap;cursor:pointer}
+          .ep-grocery-collection .egc-diets button[aria-pressed=true]{background:var(--egc-forest);color:#fff}
+          .ep-grocery-collection .egc-reset{display:inline-flex;align-items:center;justify-content:center;gap:4px;min-height:42px;padding:4px 6px;background:transparent;border:0;color:var(--egc-forest);font-size:13px;font-weight:700;cursor:pointer}
+          .ep-grocery-collection .egc-results{min-width:0;margin-top:16px}
+          .ep-grocery-collection .egc-grid{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));grid-auto-rows:1fr;gap:16px;align-items:stretch}
+          .ep-grocery-collection .egc-tile{box-sizing:border-box;min-width:0;min-height:0;display:flex;flex-direction:column;align-self:stretch;text-decoration:none;color:var(--egc-ink);background:#FBFAF7;border:1px solid #D7DDCF;border-radius:12px;overflow:hidden;padding:0;transition:border-color .2s,box-shadow .2s}
+          .ep-grocery-collection .egc-photo{position:relative;aspect-ratio:1.25;flex:none;width:100%;min-width:0;min-height:0;background:#fff;border:0;border-bottom:1px solid #E5E8DF;border-radius:0;overflow:hidden;display:grid;place-items:center}
+          .ep-grocery-collection .egc-image{position:absolute;inset:8px;display:block;width:calc(100% - 16px);height:calc(100% - 16px);min-height:0;object-fit:contain;transition:transform .3s}
+          .ep-grocery-collection .egc-image-empty{display:grid;place-items:center;width:100%;height:100%;color:var(--egc-forest)}
+          .ep-grocery-collection .egc-diet-mark{position:absolute;right:8px;top:8px;z-index:1;background:#fff;border-radius:4px;padding:3px;display:grid;place-items:center}
+          .ep-grocery-collection .egc-tile-info{flex:1 0 auto;padding:11px 12px 12px;display:flex;flex-direction:column;min-width:0;min-height:0}
+          .ep-grocery-collection .ep-grocery-name{display:block!important;margin:0!important;font-size:17px!important;font-weight:700!important;line-height:1.28!important;letter-spacing:-.015em;color:var(--egc-ink);height:auto!important;min-height:0!important;max-height:none!important;overflow:visible!important;text-overflow:clip!important;-webkit-line-clamp:unset!important;white-space:normal!important;overflow-wrap:anywhere!important}
+          .ep-grocery-collection .egc-quantity{font-size:14px;line-height:1.4;color:var(--egc-muted);margin:5px 0 10px!important;overflow-wrap:anywhere}
+          .ep-grocery-collection .egc-price{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;margin:auto 0 0;padding:9px 0 0;border-top:1px solid var(--egc-line);min-height:36px}
+          .ep-grocery-collection .egc-selling{font-size:23px;line-height:1.2;font-weight:750;letter-spacing:-.025em;color:var(--egc-forest);overflow-wrap:anywhere}
+          .ep-grocery-collection .egc-list-price{font-size:14px;color:var(--egc-muted);font-weight:500}
+          .ep-grocery-collection .egc-skeleton{aspect-ratio:3/4;background:var(--egc-sage);border-radius:12px;animation:egc-pulse 1.4s ease-in-out infinite}
+          @keyframes egc-pulse{50%{opacity:.55}}
+          .ep-grocery-collection .egc-load-more{display:flex;justify-content:center;margin-top:22px}
+          .ep-grocery-collection .egc-more-button{display:inline-flex;align-items:center;justify-content:center;gap:10px;min-height:44px;padding:9px 27px;background:var(--egc-clay);color:var(--egc-ink);border:0;border-radius:7px;font-size:15px;font-weight:700;cursor:pointer}
+          .ep-grocery-collection .egc-more-button:hover{background:var(--egc-forest);color:#fff}
+          .ep-grocery-collection .egc-empty{padding:24px;border:1px solid var(--egc-line);background:#fff;border-radius:8px}
+          .ep-grocery-collection .egc-tile:focus-visible{outline:2px solid var(--egc-forest);outline-offset:3px}
+          @media (hover:hover){.ep-grocery-collection .egc-tile:hover{border-color:var(--egc-clay);box-shadow:0 4px 14px rgba(32,36,33,.07)}.ep-grocery-collection .egc-tile:hover .egc-image{transform:scale(1.035)}}
+          @media (max-width:1359px){.ep-grocery-collection .egc-grid{grid-template-columns:repeat(4,minmax(0,1fr))}.ep-grocery-collection .egc-filterbar{grid-template-columns:minmax(160px,1.2fr) minmax(140px,.85fr) minmax(220px,1fr) auto}.ep-grocery-collection .egc-filter-title{grid-column:1/-1}}
+          @media (max-width:900px){.ep-grocery-collection .egc-grid{grid-template-columns:repeat(3,minmax(0,1fr))}.ep-grocery-collection .egc-filterbar{grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}.ep-grocery-collection .egc-food-group{grid-column:1/-1}.ep-grocery-collection .egc-filter-title{grid-column:1}.ep-grocery-collection .egc-reset{grid-column:2;grid-row:1;justify-self:end;min-height:28px}.ep-grocery-collection .egc-heading{gap:14px}}
+          @media (max-width:767px){.ep-grocery-collection{padding:20px 0 27px}.ep-grocery-collection .page-shell{box-sizing:border-box;width:100%;max-width:none;padding-inline:12px}.ep-grocery-collection .egc-heading{display:grid;grid-template-columns:minmax(0,1fr);justify-content:stretch;gap:12px;margin-bottom:12px}.ep-grocery-collection .egc-search{width:100%}.ep-grocery-collection .egc-filterbar{padding:9px;gap:9px}.ep-grocery-collection .egc-filter-group:not(.egc-food-group){display:block}.ep-grocery-collection .egc-filter-label{display:block;margin-bottom:4px}.ep-grocery-collection .egc-filter-title{font-size:15px!important}.ep-grocery-collection .egc-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:12px 10px}.ep-grocery-collection .egc-tile{border-radius:10px}.ep-grocery-collection .egc-photo{aspect-ratio:1.15}.ep-grocery-collection .egc-image{inset:5px;width:calc(100% - 10px);height:calc(100% - 10px)}.ep-grocery-collection .egc-diet-mark{top:5px;right:5px;padding:2px}.ep-grocery-collection .egc-tile-info{padding:9px 9px 10px}.ep-grocery-collection .ep-grocery-name{font-size:16px!important}.ep-grocery-collection .egc-quantity{font-size:13px;margin:4px 0 8px!important}.ep-grocery-collection .egc-price{gap:3px 6px;padding-top:7px;min-height:31px}.ep-grocery-collection .egc-selling{font-size:20px}.ep-grocery-collection .egc-list-price{font-size:13px}.ep-grocery-collection .egc-results{margin-top:12px}.ep-grocery-collection .egc-load-more{margin-top:17px}}
+          @media (prefers-reduced-motion:reduce){.ep-grocery-collection .egc-tile,.ep-grocery-collection .egc-image{transition:none!important;transform:none!important}.ep-grocery-collection .egc-skeleton{animation:none}}
+        `}</style>
         <div className="page-shell">
-          <p className="text-sm font-bold uppercase tracking-[0.14em] text-[#173F35]">EPANTRY Grocery Collection</p>
-          <h2 id="grocery-collection-heading" className="mt-2 text-[28px] font-bold leading-tight tracking-[-0.04em] text-[#202421] sm:text-[36px]">Find something good.</h2>
-
-          {/* Recipe-style category discovery, using real published catalog
-              categories instead of invented non-functional Grocery types. */}
-          <div className="mt-7 rounded-[16px] border border-[#DCE0CF] bg-[#DCE0CF]/45 p-3 sm:p-4">
-            <div className="mb-3 flex items-center gap-2 text-[#173F35]">
-              <SlidersHorizontal size={18} aria-hidden="true" />
-              <h3 className="text-[15px] font-bold uppercase tracking-[0.08em]">Explore by type</h3>
+          <header className="egc-heading">
+            <div><p className="egc-eyebrow">EPANTRY Grocery</p><h2 id="grocery-collection-heading">Find something good.</h2></div>
+                <form role="search" aria-label="Search grocery collection" onSubmit={handleCollectionSearch} className="egc-search">
+                  <label className="egc-search-field">
+                    <Search size={20} aria-hidden="true"/><span className="sr-only">Search {searchScope}</span>
+                    <input type="search" value={collectionQuery} maxLength={150} onChange={event=>{setCollectionQuery(event.target.value);setVisibleCount(revealSize)}} onFocus={()=>setSearchFocused(true)} onBlur={()=>setSearchFocused(false)} placeholder={hint || `Search ${searchScope.toLowerCase()}...`}/>
+                    {collectionQuery && <button type="button" aria-label="Clear grocery search" onClick={()=>{setCollectionQuery('');setHeroSearch('');setSearch('');setVisibleCount(revealSize)}}><X size={18}/></button>}
+                  </label>
+                </form>
+          </header>
+          <div className="egc-layout">
+            <div className="egc-filterbar" role="group" aria-labelledby="grocery-filter-heading">
+              <h3 id="grocery-filter-heading" className="egc-filter-title"><SlidersHorizontal size={19} aria-hidden="true"/>Explore by type</h3>
+              <div className="egc-filter-group">
+                <span className="egc-filter-label">Category</span>
+                <AdaptiveSelect label="Category" emptyLabel="All groceries" value={categorySlug} options={categories.map(row=>({value:row.slug,label:row.name}))} onChange={chooseCategory}/>
+              </div>
+              <div className="egc-filter-group">
+                <span className="egc-filter-label">Brand</span>
+                <AdaptiveSelect label="Brand" emptyLabel="All brands" value={effectiveBrand} options={brandOptions} onChange={chooseBrand} disabled={loading}/>
+              </div>
+              <div className="egc-filter-group egc-food-group" role="group" aria-label="Food preference">
+                <div className="egc-diets">
+                  {[['','All foods'],['veg','Veg'],['nonveg','Non-Veg']].map(([value,label]) => <button key={label} type="button" className="focus-ring" aria-pressed={dietFilter===value} onClick={()=>{ if (dietFilter !== value) recordWebsiteAction('filter_apply',{filterKey:'dietary'}); setDietFilter(value); setVisibleCount(revealSize)}}>{label}</button>)}
+                </div>
+              </div>
+              {(search || categorySlug || brandSlug || dietFilter) && <button type="button" onClick={clearEverything} className="egc-reset focus-ring" aria-label="Reset filters"><RotateCcw size={14} aria-hidden="true"/>Reset</button>}
             </div>
-            <div className="flex min-w-0 flex-nowrap items-center gap-1.5 overflow-x-auto pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden lg:gap-2">
-              <button type="button" aria-pressed={!categorySlug} onClick={() => chooseCategory('')}
-                className={`focus-ring inline-flex min-h-11 shrink-0 items-center rounded-full border px-3 py-2 text-[14px] font-semibold whitespace-nowrap transition-colors ${!categorySlug ? 'border-[#173F35] bg-[#173F35] text-[#F7F6F2]' : 'border-transparent bg-[#F7F6F2] text-[#202421] hover:border-[#173F35]'}`}>All Groceries</button>
-              {primaryCategories.map((category) => (
-                <button key={category.slug || category.id} type="button" aria-pressed={categorySlug === category.slug} onClick={() => chooseCategory(category.slug)}
-                  className={`focus-ring inline-flex min-h-11 shrink-0 items-center rounded-full border px-3 py-2 text-[14px] font-semibold whitespace-nowrap transition-colors ${categorySlug === category.slug ? 'border-[#173F35] bg-[#173F35] text-[#F7F6F2]' : 'border-transparent bg-[#F7F6F2] text-[#202421] hover:border-[#173F35]'}`}>{category.name}</button>
-              ))}
-              {extraCategories.length > 0 && <AdaptiveSelect label="More types…" value={extraSelected} options={extraCategories} onChange={chooseCategory} disabled={filtersLoading} />}
-            </div>
-            <div className="mt-4 flex min-w-0 flex-wrap items-center gap-2 border-t border-[#173F35]/15 pt-3">
-              <span className="mr-1 text-[14px] font-semibold text-[#173F35]">Brand</span>
-              <AdaptiveSelect label="All brands" value={brandSlug} options={brandOptions} onChange={chooseBrand} disabled={filtersLoading} />
-              {(categorySlug || brandSlug) && <button type="button" onClick={() => { chooseCategory(''); chooseBrand('') }} className="focus-ring inline-flex min-h-10 items-center gap-1.5 rounded-full border border-transparent px-3 text-[14px] font-semibold text-[#173F35] hover:border-[#173F35]"><RotateCcw size={15} aria-hidden="true" /> Reset filters</button>}
+            <div className="egc-results">
+              {error ? <div role="alert" className="egc-empty"><CircleAlert size={18} className="mr-2 inline"/>{error}<button type="button" onClick={()=>setReload(value=>value+1)} className="ml-3 font-semibold text-[#173F35] underline">Retry</button></div> : loading ? (
+                <div className="egc-grid" role="status" aria-label="Loading groceries">{Array.from({length:8},(_,index)=><div key={index} className="egc-skeleton"/>)}</div>
+              ) : <>
+                {dietFilter && dietLoading && <p role="status" className="mb-3 text-sm text-[#173F35]">Checking dietary information…</p>}
+                {visibleProducts.length ? <div className="egc-grid" aria-live="polite">{visibleProducts.map(product=><GroceryTile key={product.key} product={product} diet={dietFor(product)}/>)}</div> : !(dietFilter && dietLoading) && <div className="egc-empty"><EmptyState title="No matching groceries" description="Try another search or filter."/></div>}
+                {canViewMore && <div className="egc-load-more"><button type="button" onClick={handleViewMore} className="egc-more-button focus-ring">View all<ChevronRight size={18} aria-hidden="true"/></button></div>}
+              </>}
             </div>
           </div>
-
-          <form role="search" aria-label="Search in grocery collection" onSubmit={handleCollectionSearch} className="mt-4">
-            <label className="flex min-h-[54px] items-center gap-3 rounded-[14px] border border-[#DCE0CF] bg-[#F7F6F2] px-4 transition-colors focus-within:border-[#173F35] focus-within:ring-2 focus-within:ring-[#173F35]/15">
-              <Search size={21} className="shrink-0 text-[#173F35]" aria-hidden="true" />
-              <span className="sr-only">Search {searchScope}</span>
-              <input type="search" value={collectionQuery} maxLength={150}
-                onChange={(event) => { setCollectionQuery(event.target.value); setVisibleCount(revealSize) }}
-                onFocus={() => setSearchFocused(true)} onBlur={() => setSearchFocused(false)}
-                placeholder={hint || `Search ${searchScope.toLowerCase()}...`}
-                className="h-[52px] w-full min-w-0 flex-1 bg-transparent text-base text-[#202421] outline-none placeholder:text-[#202421]/60" />
-              {collectionQuery && <button type="button" onClick={() => { setCollectionQuery(''); setHeroSearch(''); setSearch(''); setVisibleCount(revealSize) }} aria-label="Clear grocery search" className="focus-ring grid h-9 w-9 shrink-0 place-items-center rounded-full bg-[#DCE0CF] text-[#173F35] hover:bg-[#173F35] hover:text-[#F7F6F2]"><X size={17} aria-hidden="true" /></button>}
-            </label>
-          </form>
-
-          {recentHostGroceries.length > 0 && !categorySlug && !brandSlug && !search && <section className="mt-6 border-y border-[#D7DDCF] py-4" aria-label="Approved Host grocery submissions">
-            <div className="flex items-center justify-between gap-3"><h3 className="text-lg font-semibold">Recently approved Host groceries</h3><Link to="/explore/host-listings?category=grocery" className="text-sm font-semibold text-[#173F35] underline">View all</Link></div>
-            <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">{recentHostGroceries.map((item) => <Link key={item.id} to={`/explore/host-listings?category=grocery&item=${encodeURIComponent(item.id)}`} className="overflow-hidden border border-[#D7DDCF] bg-white hover:border-[#173F35]">{item.images?.[0] && <img src={item.images[0]} {...publicImageProps(item.images[0], { widths: [320, 480, 720], sizes: "(max-width: 640px) 92vw, (max-width: 1024px) 45vw, 24vw" })} alt="" className="aspect-[4/3] w-full object-cover"/>}<div className="p-3"><p className="text-sm font-semibold text-[#C86C42]">Host-approved submission</p><h4 className="mt-1 text-base font-semibold">{item.title}</h4><p className="mt-1 text-xs text-[#526257]">Not yet a verified marketplace offer</p></div></Link>)}</div>
-          </section>}
-          {error && <div role="alert" className="mt-5 rounded-[12px] border border-[#C86C42] bg-[#F7F6F2] p-4 text-sm text-[#202421]"><CircleAlert size={18} aria-hidden="true" className="mr-2 inline" />{error}</div>}
-          {loading && products.length === 0 ? (
-            <div className="mt-8 grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-4 lg:gap-5" role="status" aria-label="Loading groceries">
-              {Array.from({ length: 8 }, (_, index) => <div key={index} className="aspect-[4/3] animate-pulse rounded-[16px] bg-[#DCE0CF] lg:aspect-[3/2]" />)}
-            </div>
-          ) : !error && visibleProducts.length > 0 ? (
-            <div className="mt-6 grid grid-cols-1 items-stretch gap-4 md:grid-cols-2 lg:grid-cols-4 lg:gap-5" aria-live="polite">
-              {visibleProducts.map((product) => <GroceryTile key={productKey(product)} product={product} />)}
-            </div>
-          ) : !error && !loading ? (
-            <div className="mt-8 rounded-[16px] border border-dashed border-[#173F35]/30 bg-[#DCE0CF]/45 px-6 py-12 text-center">
-              <EmptyState title="No matching groceries" description="Try another search, category or brand." />
-              {(search || categorySlug || brandSlug) && <button type="button" onClick={clearEverything} className="focus-ring mt-3 inline-flex min-h-11 items-center gap-2 rounded-full bg-[#173F35] px-5 text-[15px] font-semibold text-[#F7F6F2]"><RotateCcw size={16} /> Clear filters</button>}
-            </div>
-          ) : null}
-
-          {!error && canViewMore && (
-            <div className="mt-8 flex justify-center border-t border-[#DCE0CF] pt-7">
-              <button type="button" onClick={handleViewMore} disabled={loading} className="focus-ring inline-flex min-h-[48px] items-center gap-2 rounded-full bg-[#173F35] px-8 text-[15px] font-bold text-[#F7F6F2] transition hover:bg-[#202421] disabled:opacity-60">
-                {loading ? 'Loading groceries…' : 'View all · Show more groceries'}<ChevronRight size={19} aria-hidden="true" />
-              </button>
-            </div>
-          )}
-          {loading && products.length > 0 && <p role="status" className="mt-3 text-center text-[14px] text-[#173F35]">Updating groceries…</p>}
-          {total > 0 && visibleProducts.length > 0 && <p className="sr-only">Showing {visibleProducts.length} of {total} published grocery products.</p>}
         </div>
       </section>
     </main>

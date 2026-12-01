@@ -20,6 +20,9 @@ import {
   HostOffer,
 } from '../marketplace/marketplace.models.js'
 
+import { HostUnifiedListingPacket } from '../hostOperations/hostUnifiedListing.models.js'
+import { publicHostListingFilter, publishedHostRecord, publicHostFoodFacts } from '../hostOperations/hostUnifiedListing.public.js'
+
 import {
   normalizeCatalogKey,
   normalizeCatalogSlug,
@@ -2446,6 +2449,8 @@ export function buildPublicProductPipeline({
   listedOnly =
     false,
 
+  includeBrowseCategory = false,
+
   now =
     new Date(),
 } = {}) {
@@ -2583,6 +2588,10 @@ export function buildPublicProductPipeline({
     })
   }
 
+  if (includeBrowseCategory) {
+    pipeline.push(...buildPublicBrowseClassificationPipeline())
+  }
+
   pipeline.push(
     {
       $sort: {
@@ -2649,6 +2658,8 @@ export async function listPublicProducts({
 
   listedOnly =
     false,
+
+  includeBrowseCategory = false,
 } = {}) {
   const normalizedPage =
     Math.max(
@@ -2691,6 +2702,7 @@ export async function listPublicProducts({
         brandSlug,
 
         listedOnly,
+        includeBrowseCategory,
       }),
     )
 
@@ -2715,9 +2727,9 @@ export async function listPublicProducts({
         (
           product,
         ) =>
-          serializePublicProductRecord(
-            product,
-          ),
+          ({ ...serializePublicProductRecord(product),
+            ...(includeBrowseCategory ? { browseCategorySlug: product._browseCategorySlug || '' } : {}),
+          }),
       ),
 
     pagination: {
@@ -2772,6 +2784,43 @@ export async function listPublicProducts({
 | Product Detail
 |--------------------------------------------------------------------------
 */
+
+// Resolve seller declarations using the immutable listing-owned catalog hierarchy.
+// Catalog versions can change independently of the last approved Host snapshot.
+// Never read a draft, match by title, or use another listing's declarations.
+async function readManagedHostFoodFacts(version) {
+  const match = /^epantry-listing-([a-f0-9]{24})$/i.exec(String(version?.family?.slug || ''))
+  const key = value => String(value || '').toLowerCase().replace(/_/g, '-')
+  if (!match || key(version?.variant?.variantKey) !== 'approved-host-listing' ||
+      key(version?.pack?.packKey) !== 'single-prepared-pack') return null
+
+  const listingId = match[1].toLowerCase()
+  const versionId = String(version?._id || '')
+  const packId = String(version?.packId || version?.pack?._id || '')
+  if (!versionId || !packId) return null
+
+  const record = await HostUnifiedListingPacket.findOne(publicHostListingFilter({ _id: listingId }))
+    .select('status type publishedType packet publishedPacket deletedAt moderationStatus').lean()
+  if (!record || record.deletedAt || record.moderationStatus === 'restricted' ||
+      (!record.publishedPacket && record.status !== 'approved')) return null
+  const approved = publishedHostRecord(record)
+  if (approved.type !== 'grocery' || !approved.packet) return null
+
+  const linkedId = String(approved.packet.catalogProductVersionId || '').trim()
+  if (linkedId && linkedId !== versionId) {
+    // A retired ProductVersion can still establish the same immutable pack
+    // identity. Do not require that older linked version to be published today.
+    if (!/^[a-f0-9]{24}$/i.test(linkedId)) return null
+    const linked = await ProductVersion.findById(linkedId).select('packId').lean()
+    if (!linked || String(linked.packId || '') !== packId) return null
+  } else if (!linkedId) {
+    // Legacy packets may predate the link field. Only the server-generated
+    // publication marker for this exact listing can establish that association.
+    const expected = `Super Admin approved Unified Host Listing ${listingId}`
+    if (String(version.changeReason || '') !== expected) return null
+  }
+  return publicHostFoodFacts(approved.packet)
+}
 
 export async function getPublicProductBySlug(
   productSlug,
@@ -2901,13 +2950,11 @@ export async function getPublicProductBySlug(
       enrichedVersion,
     )
 
-  return serializePublicProductRecord(
-    detailVersion,
-    {
-      detail:
-        true,
-    },
-  )
+  const product = serializePublicProductRecord(detailVersion, { detail: true })
+  const hostFoodFacts = await readManagedHostFoodFacts(version)
+  // Keep governed catalog facts intact. The detail screen renders seller
+  // declarations separately when there is a different published value.
+  return hostFoodFacts ? { ...product, hostFoodFacts } : product
 }
 
 /*

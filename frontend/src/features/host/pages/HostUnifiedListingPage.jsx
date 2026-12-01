@@ -1633,6 +1633,23 @@ const editorialStyles = String.raw`
  .uel-page .uel-imported-success{padding:12px!important;font-size:14px!important}
 }
 
+
+/* Essentials only: consistent field groups for every Host workspace. */
+.uel-page #listing-details .uel-essentials-grid {align-items:start;gap:16px 20px!important;}
+.uel-page #listing-details .uel-essentials-group {grid-column:1/-1;margin:10px 0 0!important;padding:10px 13px!important;background:#D7DDCF;color:#173F35!important;border-left:3px solid #C56C42;font-size:16px!important;font-weight:750!important;line-height:1.35!important;}
+.uel-page #listing-details .uel-essentials-group:first-child {margin-top:0!important;}
+.uel-page #listing-details .uel-essential-choice {display:grid;gap:10px;min-width:0;}
+.uel-page #listing-details .uel-essential-match,.uel-page #listing-details .uel-essential-label-grid {grid-column:1/-1;min-width:0;}
+.uel-page #listing-details .uel-essential-description {margin-top:20px;}
+.uel-page .uel-history-types {display:flex;flex-wrap:wrap;gap:4px;width:fit-content;max-width:100%;padding:4px;background:#D7DDCF;border:1px solid #C9D0C2;border-radius:10px;margin:12px 0 4px;}
+.uel-page .uel-history-types button {border:1px solid transparent;border-radius:7px;min-height:42px;padding:8px 18px;color:#173F35;background:transparent;font-size:14px!important;font-weight:750;cursor:pointer;}
+.uel-page .uel-history-types button[data-active='true'] {background:#173F35;color:#F7F6F2;}
+@media(max-width:767px){
+ .uel-page #listing-details .uel-essentials-grid {gap:12px!important;}
+ .uel-page .uel-history-types {width:100%;}
+ .uel-page .uel-history-types button {flex:1;min-width:0;padding:8px 6px;}
+}
+
 `;
 
 const styles = {
@@ -1680,55 +1697,302 @@ const groceryPhotoRoleLabels = Object.fromEntries(groceryPhotoRoles);
 
 // The backend keeps category='grocery' for grocery catalog compatibility.
 // Its finer customer-facing product category is saved separately as grocerySubcategory.
-const categoryOptions = [
-  ["grocery", "Grocery"],
-  ["breakfast", "Breakfast"],
-  ["lunch", "Lunch"],
-  ["dinner", "Dinner"],
-  ["snacks", "Snacks"],
-  ["drinks", "Drinks"],
-  ["sweets", "Sweets"],
-  ["desserts", "Desserts"],
-  ["bakery", "Bakery"],
-  ["main_course", "Main course"],
-  ["side_dish", "Side dish"],
-  ["other", "Other food"],
+const groceryCategoryGroups = [
+  [
+    "Fresh produce",
+    [
+      [
+        "vegetables",
+        "Vegetables & greens"
+      ],
+      [
+        "fruits",
+        "Fruits"
+      ],
+      [
+        "herbs",
+        "Fresh herbs"
+      ],
+      [
+        "mushrooms",
+        "Mushrooms"
+      ]
+    ]
+  ],
+  [
+    "Dairy, eggs & meat",
+    [
+      [
+        "dairy",
+        "Milk, dairy & cheese"
+      ],
+      [
+        "eggs",
+        "Eggs"
+      ],
+      [
+        "meat_poultry",
+        "Meat & poultry"
+      ],
+      [
+        "seafood",
+        "Fish & seafood"
+      ],
+      [
+        "plant_based",
+        "Plant-based alternatives"
+      ]
+    ]
+  ],
+  [
+    "Pantry essentials",
+    [
+      [
+        "grains_rice",
+        "Grains, rice & cereals"
+      ],
+      [
+        "pulses_legumes",
+        "Pulses, beans & lentils"
+      ],
+      [
+        "flour_baking",
+        "Flour & baking essentials"
+      ],
+      [
+        "nuts_seeds",
+        "Nuts, seeds & dried fruits"
+      ],
+      [
+        "sugar_sweeteners",
+        "Sugar & sweeteners"
+      ],
+      [
+        "spices_condiments",
+        "Spices, sauces & condiments"
+      ],
+      [
+        "oils_ghee",
+        "Cooking oil & ghee"
+      ],
+      [
+        "pasta_noodles",
+        "Pasta & noodles"
+      ]
+    ]
+  ],
+  [
+    "Packaged & ready to eat",
+    [
+      [
+        "canned_jarred",
+        "Canned & jarred food"
+      ],
+      [
+        "packaged_snacks",
+        "Packaged snacks"
+      ],
+      [
+        "packaged_food",
+        "Other packaged food"
+      ],
+      [
+        "ready_to_eat",
+        "Ready-to-eat & instant meals"
+      ],
+      [
+        "frozen_food",
+        "Frozen food"
+      ],
+      [
+        "bakery_bread",
+        "Bread & bakery"
+      ],
+      [
+        "confectionery",
+        "Chocolate & confectionery"
+      ]
+    ]
+  ],
+  [
+    "Drinks",
+    [
+      [
+        "beverages",
+        "Beverages"
+      ],
+      [
+        "tea_coffee",
+        "Tea & coffee"
+      ]
+    ]
+  ]
 ];
-const groceryCategories = [
-  ["", "Choose a grocery category"],
-  ["vegetables", "Vegetables & greens"],
-  ["fruits", "Fruits"],
-  ["dairy", "Milk, dairy & cheese"],
-  ["eggs", "Eggs"],
-  ["meat_poultry", "Meat & poultry"],
-  ["seafood", "Fish & seafood"],
-  ["grains_rice", "Grains, rice & cereals"],
-  ["pulses_legumes", "Pulses, beans & lentils"],
-  ["spices_condiments", "Spices, sauces & condiments"],
-  ["oils_ghee", "Cooking oil & ghee"],
-  ["canned_jarred", "Canned & jarred food"],
-  ["packaged_snacks", "Packaged snacks"],
-  ["packaged_food", "Other packaged food"],
-  ["frozen_food", "Frozen food"],
-  ["beverages", "Beverages"],
-  ["bakery_bread", "Bread & bakery"],
-  ["other_grocery", "Other groceries"],
+const recipeCategoryGroups = [
+  [
+    "By meal",
+    [
+      [
+        "breakfast",
+        "Breakfast"
+      ],
+      [
+        "brunch",
+        "Brunch"
+      ],
+      [
+        "lunch",
+        "Lunch"
+      ],
+      [
+        "dinner",
+        "Dinner"
+      ]
+    ]
+  ],
+  [
+    "By dish",
+    [
+      [
+        "main_course",
+        "Main course"
+      ],
+      [
+        "side_dish",
+        "Side dish"
+      ],
+      [
+        "starters",
+        "Starters & appetisers"
+      ],
+      [
+        "soups",
+        "Soups"
+      ],
+      [
+        "salads",
+        "Salads"
+      ],
+      [
+        "snacks",
+        "Snacks"
+      ],
+      [
+        "sauces_dips",
+        "Sauces & dips"
+      ]
+    ]
+  ],
+  [
+    "Sweet, baked & drinks",
+    [
+      [
+        "sweets",
+        "Sweets"
+      ],
+      [
+        "desserts",
+        "Desserts"
+      ],
+      [
+        "bakery",
+        "Bakery"
+      ],
+      [
+        "drinks",
+        "Drinks"
+      ]
+    ]
+  ]
 ];
-const packagingOptions = [
-  ["", "Choose packaging"],
-  ["loose", "Loose / unpackaged"],
-  ["packet", "Packet / pouch"],
-  ["can", "Can / tin"],
-  ["jar", "Jar"],
-  ["bottle", "Bottle"],
-  ["box", "Box / carton"],
-  ["tray", "Tray"],
-  ["other", "Other"],
+const packagingGroups = [
+  [
+    "Unpackaged",
+    [
+      [
+        "loose",
+        "Loose / unpackaged"
+      ]
+    ]
+  ],
+  [
+    "Flexible packaging",
+    [
+      [
+        "packet",
+        "Packet / pouch"
+      ],
+      [
+        "sachet",
+        "Sachet"
+      ],
+      [
+        "vacuum_pack",
+        "Vacuum-sealed pack"
+      ],
+      [
+        "wrap",
+        "Wrapped / film pack"
+      ],
+      [
+        "bag",
+        "Bag / sack"
+      ]
+    ]
+  ],
+  [
+    "Rigid packaging",
+    [
+      [
+        "can",
+        "Can / tin"
+      ],
+      [
+        "jar",
+        "Jar"
+      ],
+      [
+        "bottle",
+        "Bottle"
+      ],
+      [
+        "box",
+        "Box / carton"
+      ],
+      [
+        "tray",
+        "Tray"
+      ],
+      [
+        "tub",
+        "Tub / cup"
+      ],
+      [
+        "clamshell",
+        "Clamshell / punnet"
+      ],
+      [
+        "container",
+        "Sealed container"
+      ],
+      [
+        "tetra_pack",
+        "Aseptic carton / Tetra Pak"
+      ]
+    ]
+  ]
 ];
-const recipeCategories = [
-  ["brunch", "Brunch"],
-  ...categoryOptions.filter(([value]) => value !== "grocery"),
-];
+function ListingOptions({ groups, placeholder, otherValue, otherLabel }) {
+  return <>
+    {placeholder && <option value="">{placeholder}</option>}
+    {groups.map(([group, options]) => (
+      <optgroup key={group} label={group}>
+        {options.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+      </optgroup>
+    ))}
+    <option value={otherValue}>{otherLabel}</option>
+  </>;
+}
 const dietaryOptions = [
   ["not_declared", "Not declared"],
   ["vegetarian", "Vegetarian"],
@@ -1843,7 +2107,10 @@ function newPacket(type = "grocery") {
     description: "",
     category: type === "grocery" ? "grocery" : "other",
     grocerySubcategory: "",
+    grocerySubcategoryOther: "",
+    recipeCategoryOther: "",
     packagingType: "",
+    packagingTypeOther: "",
     images: [],
     imageRoles: [],
     videoUrl: "",
@@ -2956,6 +3223,7 @@ function HostUnifiedListingEditor() {
   const [params, setParams] = useSearchParams();
   const workspace = normalizeHostWorkspaceType(currentUser);
   // Category lists are determined by form.type; role controls authorized listing TYPES only.
+  const usesSharedEssentials = workspace === "hybrid" || workspace === "brand_seller";
   const usesHospitalityOperations =
     workspace === "hybrid" || workspace === "chef_restaurant";
   // Hybrid is intentionally limited to Grocery and Recipe for NEW packets.
@@ -3039,6 +3307,7 @@ function HostUnifiedListingEditor() {
     }
   }, [completedBulkImportScrollKey, activeTab]);
   const [historyFilter, setHistoryFilter] = useState("all");
+  const [historyType, setHistoryType] = useState("all");
   const [barcodeMatches, setBarcodeMatches] = useState([]);
   const [barcodeChecked, setBarcodeChecked] = useState("");
   const [barcodeChecking, setBarcodeChecking] = useState(false);
@@ -3145,7 +3414,10 @@ function HostUnifiedListingEditor() {
   const showNextBulkBatchPage = () => {
     setBulkBatchPageIndex((current) => current + 1);
   };
-  const filteredHistory = existing.filter(
+  const historyByType = existing.filter((item) =>
+    historyType === "all" || (historyType === "grocery" ? item.type === "grocery" : ["brand_recipe", "kitchen_recipe"].includes(item.type))
+  );
+  const filteredHistory = historyByType.filter(
     (item) =>
       historyFilter === "all" ||
       (historyFilter === "needs_attention"
@@ -3157,8 +3429,8 @@ function HostUnifiedListingEditor() {
   const remainingHistory = Math.max(0, filteredHistory.length - historyVisibleCount);
   const historyCount = (filter) =>
     filter === "all"
-      ? existing.length
-      : existing.filter((item) =>
+      ? historyByType.length
+      : historyByType.filter((item) =>
           filter === "needs_attention"
             ? ["changes_requested", "rejected"].includes(item.status)
             : item.status === filter
@@ -4511,7 +4783,8 @@ function HostUnifiedListingEditor() {
                   <span className="uel-section-number">01</span> / The
                   essentials
                 </h2>
-                <div className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                <div className="uel-essentials-grid mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                  <h3 className="uel-essentials-group">{isRecipe ? "Recipe information" : "Product information"}</h3>
                   <EditorField title="Listing type">
                     <select
                       value={form.type}
@@ -4534,7 +4807,7 @@ function HostUnifiedListingEditor() {
                       ))}
                     </select>
                   </EditorField>
-                  <EditorField title="Item / recipe name">
+                  <EditorField title={isRecipe ? "Recipe name" : "Product name"}>
                     <input
                       className={field}
                       value={form.title}
@@ -4543,79 +4816,67 @@ function HostUnifiedListingEditor() {
                     />
                   </EditorField>
                   {form.type === "grocery" ? (
-                    <EditorField title="Customer category · Grocery">
-                      <select
-                        aria-label="Grocery product category"
-                        className={field}
-                        value={form.grocerySubcategory || ""}
-                        onChange={(event) =>
-                          setForm((current) => ({
-                            ...current,
-                            category: "grocery",
-                            grocerySubcategory: event.target.value,
-                          }))
-                        }
-                      >
-                        {groceryCategories.map(([value, label]) => (
-                          <option key={value} value={value}>
-                            {label}
-                          </option>
-                        ))}
-                      </select>
-                    </EditorField>
+                    <div className="uel-essential-choice">
+                      <EditorField title="Customer category · Grocery">
+                        <select aria-label="Grocery product category" className={field}
+                          value={form.grocerySubcategory || ""}
+                          onChange={(event) => {
+                            const value = event.target.value;
+                            setForm((current) => ({ ...current, category: "grocery", grocerySubcategory: value,
+                              grocerySubcategoryOther: value === "other_grocery" ? current.grocerySubcategoryOther : "" }));
+                          }}>
+                          <ListingOptions groups={groceryCategoryGroups} placeholder="Choose a grocery category" otherValue="other_grocery" otherLabel="Other groceries" />
+                        </select>
+                      </EditorField>
+                      {form.grocerySubcategory === "other_grocery" && (
+                        <EditorField title="Specify grocery category">
+                          <input className={field} maxLength={100} value={form.grocerySubcategoryOther || ""} onChange={(event) => patch("grocerySubcategoryOther", event.target.value)} placeholder="Enter your category" />
+                        </EditorField>
+                      )}
+                    </div>
                   ) : (
-                    <EditorField title="Customer category · Recipe">
-                      <select
-                        aria-label="Recipe food category"
-                        className={field}
-                        value={
-                          form.category === "grocery" ? "other" : form.category
-                        }
-                        onChange={(event) =>
-                          patch("category", event.target.value)
-                        }
-                      >
-                        {recipeCategories.map(([value, label]) => (
-                          <option key={value} value={value}>
-                            {label}
-                          </option>
-                        ))}
-                      </select>
-                    </EditorField>
+                    <div className="uel-essential-choice">
+                      <EditorField title="Customer category · Recipe">
+                        <select aria-label="Recipe food category" className={field}
+                          value={form.category === "grocery" ? "other" : form.category}
+                          onChange={(event) => {
+                            const value = event.target.value;
+                            setForm((current) => ({ ...current, category: value, recipeCategoryOther: value === "other" ? current.recipeCategoryOther : "" }));
+                          }}>
+                          <ListingOptions groups={recipeCategoryGroups} otherValue="other" otherLabel="Other food" />
+                        </select>
+                      </EditorField>
+                      {form.category === "other" && (
+                        <EditorField title="Specify recipe category">
+                          <input className={field} maxLength={100} value={form.recipeCategoryOther || ""} onChange={(event) => patch("recipeCategoryOther", event.target.value)} placeholder="Enter your category" />
+                        </EditorField>
+                      )}
+                    </div>
                   )}
-                  {workspace === "hybrid" && form.type === "grocery" && (
-                    <EditorField title="How is it packed?">
-                      <select
-                        className={field}
-                        value={form.packagingType || ""}
-                        onChange={(event) =>
-                          patch("packagingType", event.target.value)
-                        }
-                      >
-                        {packagingOptions.map(([value, label]) => (
-                          <option key={value} value={value}>
-                            {label}
-                          </option>
-                        ))}
-                      </select>
-                    </EditorField>
+                  {usesSharedEssentials && form.type === "grocery" && (
+                    <div className="uel-essential-choice">
+                      <EditorField title="How is it packed?">
+                        <select className={field} value={form.packagingType || ""}
+                          onChange={(event) => {
+                            const value = event.target.value;
+                            setForm((current) => ({ ...current, packagingType: value, packagingTypeOther: value === "other" ? current.packagingTypeOther : "" }));
+                          }}>
+                          <ListingOptions groups={packagingGroups} placeholder="Choose packaging" otherValue="other" otherLabel="Other packaging" />
+                        </select>
+                      </EditorField>
+                      {form.packagingType === "other" && (
+                        <EditorField title="Specify packaging">
+                          <input className={field} maxLength={100} value={form.packagingTypeOther || ""} onChange={(event) => patch("packagingTypeOther", event.target.value)} placeholder="Enter packaging type" />
+                        </EditorField>
+                      )}
+                    </div>
                   )}
-                  {workspace === "hybrid" && (
-                    <EditorField title="Food preference">
-                      <select
-                        className={field}
-                        value={form.dietary || "not_declared"}
-                        onChange={(event) =>
-                          patch("dietary", event.target.value)
-                        }
-                      >
-                        {dietaryOptions.map(([value, label]) => (
-                          <option key={value} value={value}>
-                            {label}
-                          </option>
-                        ))}
-                      </select>
-                    </EditorField>
+                  {usesSharedEssentials && (
+                  <EditorField title="Food preference">
+                    <select className={field} value={form.dietary || "not_declared"} onChange={(event) => patch("dietary", event.target.value)}>
+                      {dietaryOptions.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+                    </select>
+                  </EditorField>
                   )}
                   {form.type === "brand_recipe" ? (
                     <EditorField title="Approved brand">
@@ -4655,6 +4916,7 @@ function HostUnifiedListingEditor() {
                       />
                     </EditorField>
                   )}
+                  <h3 className="uel-essentials-group">Origin & identity</h3>
                   <EditorField title="Your SKU (if applicable)">
                     <input
                       className={field}
@@ -4735,6 +4997,7 @@ function HostUnifiedListingEditor() {
                   )}
                   {form.type === "grocery" && (
                     <>
+                      <h3 className="uel-essentials-group">Pack & label details</h3>
                       <EditorField title="Product family">
                         <input
                           className={field}
@@ -4861,7 +5124,7 @@ function HostUnifiedListingEditor() {
                       </div>
                       {barcodeChecked === form.selling?.barcode && (
                         <div
-                          className="min-w-0 rounded-lg border border-[#CBD4C8] bg-white p-3 sm:col-span-2"
+                          className="uel-essential-match min-w-0 rounded-lg border border-[#CBD4C8] bg-white p-3"
                           aria-live="polite"
                         >
                           {barcodeMatches.length ? (
@@ -4897,7 +5160,8 @@ function HostUnifiedListingEditor() {
                           )}
                         </div>
                       )}
-                      <div className="sm:col-span-2 lg:col-span-3 grid gap-3 sm:grid-cols-2">
+                      <h3 className="uel-essentials-group">Label declarations</h3>
+                      <div className="uel-essential-label-grid grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
                         <EditorField title="Ingredients printed on label (optional)">
                           <textarea
                             rows={2}
@@ -4946,6 +5210,7 @@ function HostUnifiedListingEditor() {
                       </div>
                     </>
                   )}
+                  {isRecipe && <h3 className="uel-essentials-group">Cooking & servings</h3>}
                   {isRecipe && (
                     <EditorField title="Cuisine (optional)">
                       <input
@@ -5018,17 +5283,19 @@ function HostUnifiedListingEditor() {
                     </EditorField>
                   )}
                 </div>
+                <div className="uel-essential-description">
                 <EditorField title="Description">
                   <textarea
                     rows={2}
                     maxLength={3000}
-                    className={`${field} mt-4`}
+                    className={field}
                     value={form.description}
                     onChange={(event) =>
                       patch("description", event.target.value)
                     }
                   />
                 </EditorField>
+                </div>
                 {workspace === "hybrid" && form.type === "kitchen_recipe" && (
                   <fieldset
                     className="uel-hybrid-recipe-choice mt-5"
@@ -5713,7 +5980,7 @@ function HostUnifiedListingEditor() {
                       />
                     </EditorField>
                   ))}
-                  {workspace !== "hybrid" && (
+                  {workspace !== "hybrid" && (locked || !usesSharedEssentials) && (
                     <EditorField title="Dietary declaration">
                       <select
                         value={form.dietary}
@@ -6325,6 +6592,14 @@ function HostUnifiedListingEditor() {
               in total
             </span>
           </div>
+          <div className="uel-history-types" role="group" aria-label="Filter listings by type">
+            {[["all", "All listings"], ["grocery", "Grocery"], ["recipe", "Recipes"]].map(([key, label]) => (
+              <button key={key} type="button" data-active={historyType === key} aria-pressed={historyType === key}
+                onClick={() => { setHistoryType(key); setHistoryPagesVisible(1); }}>
+                {label}
+              </button>
+            ))}
+          </div>
           <div
             className="uel-history-filters"
             role="group"
@@ -6414,13 +6689,13 @@ function HostUnifiedListingEditor() {
             ) : (
               <div className="uel-history-empty">
                 {existing.length
-                  ? "No listings match this status."
+                  ? "No listings match these filters."
                   : "No listings yet. Save your first draft to see it here."}
                 {existing.length > 0 && (
                   <button
                     type="button"
                     className="ml-3 font-bold underline underline-offset-4 text-[#173F35]"
-                    onClick={() => setHistoryFilter("all")}
+                    onClick={() => { setHistoryType("all"); setHistoryFilter("all"); setHistoryPagesVisible(1); }}
                   >
                     Show all
                   </button>

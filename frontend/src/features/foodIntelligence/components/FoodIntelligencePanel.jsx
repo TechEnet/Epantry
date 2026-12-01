@@ -419,43 +419,6 @@ function IntelligenceSection({
   )
 }
 
-function ProductAccordion({
-  title,
-  children,
-  description = '',
-  icon: Icon = null,
-}) {
-  // The product-only portals use the same row layout as the surrounding
-  // Ingredient, Origin, Claims and Allergen accordions in Product Detail.
-  return (
-    <details className="group border-b border-[#C8D5D2]">
-      <summary className="focus-ring flex min-h-[82px] cursor-pointer list-none items-center justify-between gap-4 py-4 text-left transition-colors hover:bg-[#F5F9F8] sm:py-5 [&::-webkit-details-marker]:hidden">
-        <span className="flex min-w-0 items-center gap-4">
-          <span className="grid h-11 w-11 shrink-0 place-items-center rounded-[12px] border border-[#C9D7D4] bg-[#E3F0ED] text-[#174E49]">
-            {Icon ? <Icon size={19} strokeWidth={1.8} aria-hidden="true" /> : <ShieldCheck size={19} strokeWidth={1.8} aria-hidden="true" />}
-          </span>
-          <span className="min-w-0">
-            <span className="block text-[17px] font-semibold tracking-[-0.015em] text-[#202421] sm:text-lg">
-              {title}
-            </span>
-            {description && (
-              <span className="mt-1 block text-sm leading-5 text-[#66736F]">
-                {description}
-              </span>
-            )}
-          </span>
-        </span>
-        <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full border border-[#C8D5D2] bg-white text-[#174E49] transition-colors group-open:bg-[#174E49] group-open:text-white">
-          <ChevronDown size={18} className="transition-transform group-open:rotate-180" aria-hidden="true" />
-        </span>
-      </summary>
-      <div className="min-w-0 pb-7 pl-0 pt-2 text-[15px] leading-7 text-[#343B36] sm:pb-8 sm:pl-[60px]">
-        {children}
-      </div>
-    </details>
-  )
-}
-
 /*
 |--------------------------------------------------------------------------
 | Empty
@@ -487,6 +450,70 @@ function EmptyIntelligence({
 | Food Intelligence Panel
 |--------------------------------------------------------------------------
 */
+
+// Combine only public declarations. Equivalent keys/statuses share a row; conflicting
+// statuses and distinct package wording remain visible with their original sources.
+export function combineProductAllergenFacts({ catalog = [], seller = [], reviewed = [], statements = [] } = {}) {
+  const clean = value => String(value ?? '').trim().replace(/\s+/g, ' ')
+  const keyFor = value => clean(value).toLowerCase().replace(/[\s_-]+/g, ' ')
+  const rows = new Map()
+  for (const [source, list] of [['Catalog', catalog], ['Seller', seller], ['Reviewed record', reviewed]]) {
+    for (const item of Array.isArray(list) ? list : []) {
+      if (!item || typeof item !== 'object') continue
+      const name = clean(item.name || item.label || item.allergenKey || item.key || item.allergenId)
+      const key = keyFor(item.allergenKey || item.key || name)
+      if (!key) continue
+      const status = clean(item.relationType || item.relationship || 'Declared')
+      const statusKey = keyFor(status)
+      if (!rows.has(key)) rows.set(key, { key, name, statuses: new Map() })
+      const group = rows.get(key)
+      if (!group.statuses.has(statusKey)) group.statuses.set(statusKey, { key: statusKey, status, sources: new Set(), evidence: new Set() })
+      const entry = group.statuses.get(statusKey)
+      entry.sources.add(source)
+      if (clean(item.evidenceState)) entry.evidence.add(clean(item.evidenceState))
+    }
+  }
+  const wording = new Map()
+  for (const item of statements) {
+    const value = clean(item?.text)
+    if (!value) continue
+    const key = value.toLowerCase()
+    if (!wording.has(key)) wording.set(key, { text: String(item.text).trim(), sources: new Set() })
+    if (item.source) wording.get(key).sources.add(item.source)
+  }
+  return {
+    rows: [...rows.values()].map(group => ({ ...group, statuses: [...group.statuses.values()].map(entry => ({ ...entry, sources: [...entry.sources], evidence: [...entry.evidence] })) })),
+    statements: [...wording.values()].map(item => ({ ...item, sources: [...item.sources] })),
+  }
+}
+
+export function ProductAllergenDisclosure({ facts = {}, reviewed = [], reviewedStatement = '' }) {
+  const { rows, statements } = combineProductAllergenFacts({ ...facts, reviewed,
+    statements: [...(facts.statements || []), { text: reviewedStatement, source: 'Reviewed record' }],
+  })
+  return (
+    <div className="ep-allergen-disclosure">
+      {statements.map((item, index) => <div key={index} className="ep-allergen-statement">
+        <p className="font-semibold">{item.sources.includes('Seller') ? 'Seller declaration' : 'Package declaration'}{item.sources.includes('Reviewed record') ? ' · reviewed record' : ''}</p>
+        <p className="mt-1 whitespace-pre-wrap">{item.text}</p>
+      </div>)}
+      {rows.length > 0 && <dl className="ep-allergen-rows">
+        {rows.map(group => <div key={group.key} className="ep-allergen-row">
+          <dt className="font-semibold">{titleCase(group.name)}</dt>
+          <dd className="min-w-0 space-y-1.5">
+            {group.statuses.map(entry => <div key={entry.key} className="ep-allergen-status">
+              <span className="font-semibold">{titleCase(entry.status)}</span>
+              {(group.statuses.length > 1 || entry.sources.includes('Reviewed record') || entry.sources.includes('Seller')) && <span className="ep-allergen-meta">{entry.sources.join(' · ')}</span>}
+              {entry.evidence.length > 0 && <span className="ep-allergen-meta">{entry.evidence.map(titleCase).join(' · ')}</span>}
+            </div>)}
+          </dd>
+        </div>)}
+      </dl>}
+      {!rows.length && !statements.length && <p className="text-sm text-stone-600">No allergen information available.</p>}
+      <p className="ep-allergen-caution">Check the package label for allergy safety.</p>
+    </div>
+  )
+}
 
 export default function FoodIntelligencePanel({
   foodIntelligence,
@@ -822,34 +849,44 @@ export default function FoodIntelligencePanel({
     ],
   )
 
+  const [productAllergenFactsJson, setProductAllergenFactsJson] = useState(null)
+  useEffect(() => {
+    const target = productTargets.allergen
+    if (!isProductSubject || !target) {
+      setProductAllergenFactsJson(null)
+      return undefined
+    }
+    const read = () => setProductAllergenFactsJson(target.getAttribute('data-allergen-facts'))
+    read()
+    const observer = new MutationObserver(read)
+    observer.observe(target, { attributes: true, attributeFilter: ['data-allergen-facts'] })
+    return () => observer.disconnect()
+  }, [isProductSubject, productTargets.allergen])
+
   if (
     isProductSubject
   ) {
+    let productAllergenFacts = null
+    try { productAllergenFacts = JSON.parse(productAllergenFactsJson) } catch { /* fallback stays visible */ }
     const dietaryPortal =
       productTargets.dietary
         ? createPortal(
-            <ProductAccordion
-              title="Dietary"
-              description="Suitability based on the current approved product evidence"
-              icon={BadgeCheck}
-            >
+            <>
               <div className="space-y-3">
-                <div className="border-l-[3px] border-[#84739B] bg-[#F1EEF8] px-4 py-4 sm:px-5">
+                <div className="border-l-[3px] border-[#C56C42] bg-[#E9EDE3] px-4 py-4 sm:px-5">
                   <div className="flex flex-wrap items-start justify-between gap-3">
                     <div className="min-w-0 flex-1">
-                      <p className="text-[15px] font-semibold text-[#393449]">
+                      <p className="text-[15px] font-semibold text-[#173F35]">
                         Dietary suitability
                       </p>
-                      <p className="mt-1 text-[14px] leading-6 text-[#565363]">
-                        Each result is shown exactly to the confidence supported by the approved product record.
-                      </p>
+
                     </div>
-                    <span className="shrink-0 rounded-full bg-white px-3 py-1 text-[13px] font-semibold text-[#51466C]">
+                    <span className="shrink-0 rounded-full bg-white px-3 py-1 text-[13px] font-semibold text-[#173F35]">
                       {dietary.length} result{dietary.length === 1 ? '' : 's'}
                     </span>
                   </div>
                   <label className="mt-4 flex flex-wrap items-center gap-2 sm:gap-3">
-                    <span className="text-[14px] font-semibold text-[#393449]">
+                    <span className="text-[14px] font-semibold text-[#173F35]">
                       Show results
                     </span>
                     <select
@@ -857,7 +894,7 @@ export default function FoodIntelligencePanel({
                       onChange={(event) =>
                         setDietaryFilter(event.target.value)
                       }
-                      className="focus-ring min-h-10 w-full min-w-0 border border-[#C6BFD6] bg-white px-3 text-[14px] font-medium text-[#343044] outline-none transition focus:border-[#84739B] focus:ring-2 focus:ring-[#E1DBEC] sm:ml-auto sm:w-auto sm:min-w-[170px]"
+                      className="focus-ring min-h-10 w-full min-w-0 border border-[#CCD4C5] bg-white px-3 text-[14px] font-medium text-[#202421] outline-none transition focus:border-[#C56C42] focus:ring-2 focus:ring-[#D7DDCF] sm:ml-auto sm:w-auto sm:min-w-[170px]"
                     >
                       <option value="all">All results</option>
                       <option value="eligible">Eligible</option>
@@ -876,7 +913,7 @@ export default function FoodIntelligencePanel({
                       : 'No dietary result matches this filter.'}
                   </EmptyIntelligence>
                 ) : (
-                  <div className="divide-y divide-[#DAD7E4] border-y border-[#DAD7E4] bg-[#FFFEFC]">
+                  <div className="divide-y divide-[#D7DDCF] border-y border-[#D7DDCF] bg-[#FFFEFC]">
                     {filteredDietary.map((item, index) => {
                       const status = item?.status || 'cannot_verify'
                       const statusLabel =
@@ -918,7 +955,7 @@ export default function FoodIntelligencePanel({
                   </div>
                 )}
               </div>
-            </ProductAccordion>,
+            </>,
             productTargets.dietary,
           )
         : null
@@ -926,11 +963,7 @@ export default function FoodIntelligencePanel({
     const lineagePortal =
       productTargets.lineage
         ? createPortal(
-            <ProductAccordion
-              title="Calculation source & rule lineage"
-              description="How published product information was reviewed and prepared"
-              icon={FlaskConical}
-            >
+            <>
               <div className="space-y-4">
                 <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
                   <div className="rounded-xl border border-stone-200 bg-stone-50/70 p-4">
@@ -979,11 +1012,7 @@ export default function FoodIntelligencePanel({
                             ? 'Calculated from reviewed information'
                             : 'Verification is incomplete'}
                     </p>
-                    <p className="mt-1 text-[10px] leading-4 text-stone-500">
-                      {verificationStatus === 'cannot_verify'
-                        ? 'EPANTRY does not make a stronger claim when required evidence is missing or uncertain.'
-                        : 'Customer-facing information is limited to the evidence available for this approved product.'}
-                    </p>
+
                   </div>
 
                   <div className="rounded-xl border border-stone-200 bg-stone-50/70 p-4">
@@ -1011,13 +1040,9 @@ export default function FoodIntelligencePanel({
                   </div>
                 </div>
 
-                <div className="rounded-xl border border-emerald-100 bg-emerald-50/60 px-4 py-3">
-                  <p className="text-[10px] leading-5 text-emerald-950/75">
-                    Technical record IDs, calculation fingerprints and internal rule versions are kept by EPANTRY for audit and traceability, but are intentionally not shown on the customer page.
-                  </p>
-                </div>
+
               </div>
-            </ProductAccordion>,
+            </>,
             productTargets.lineage,
           )
         : null
@@ -1025,23 +1050,14 @@ export default function FoodIntelligencePanel({
     const foodIntelligencePortal =
       productTargets.foodIntelligence
         ? createPortal(
-            <ProductAccordion
-              title="Product Food Intelligence"
-              description="Confidence summary for nutrition, allergens and dietary information"
-              icon={ShieldCheck}
-            >
-              <div className="rounded-2xl bg-gradient-to-br from-emerald-950 via-emerald-900 to-teal-900 p-5 text-white shadow-[0_14px_34px_rgba(4,120,87,0.18)]">
+            <>
+              <div className="rounded-lg bg-[#173F35] p-4 text-[#F7F6F2]">
                 <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
                   <div>
                     <p className="text-[10px] font-black uppercase tracking-[0.16em] text-emerald-200">
                       EPANTRY review summary
                     </p>
-                    <h4 className="mt-1 text-lg font-black">
-                      What this product information means
-                    </h4>
-                    <p className="mt-2 max-w-2xl text-xs leading-5 text-emerald-50/80">
-                      EPANTRY shows nutrition, allergen and dietary information only to the level supported by the approved product evidence. Missing information is not treated as proof of a stronger claim.
-                    </p>
+
                   </div>
                   <CustomerProductStatusBadge status={verificationStatus} />
                 </div>
@@ -1096,13 +1112,18 @@ export default function FoodIntelligencePanel({
                   </div>
                 </div>
               </div>
-            </ProductAccordion>,
+            </>,
             productTargets.foodIntelligence,
           )
         : null
 
     const allergenPortal =
-      productTargets.allergen
+      productTargets.allergen && productAllergenFacts
+        ? createPortal(
+            <ProductAllergenDisclosure facts={productAllergenFacts} reviewed={allergens} reviewedStatement={allergenStatement} />,
+            productTargets.allergen,
+          )
+        : productTargets.allergen && !productTargets.allergen.hasAttribute('data-allergen-facts')
         ? createPortal(
             <div className="border-t border-stone-100 pt-4">
               <div className="rounded-2xl border border-stone-200 bg-stone-50/70 p-4">
@@ -1179,24 +1200,14 @@ export default function FoodIntelligencePanel({
         : null
 
     const nutritionPortal =
-      productTargets.nutrition
+      productTargets.nutrition && (
+        nutrition.length > 0 || available ||
+        productTargets.nutrition.getAttribute('data-seller-nutrition') !== 'true'
+      )
         ? createPortal(
-            <div className="rounded-xl border border-emerald-100 bg-emerald-50/60 px-4 py-3">
-              <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                <div>
-                  <p className="text-[9px] font-black uppercase tracking-[0.12em] text-emerald-700">
-                    Evidence confidence
-                  </p>
-                  <p className="mt-1.5 text-xs leading-5 text-stone-500">
-                    {nutrition.length > 0
-                      ? `${nutrition.length} governed nutrient values are backed by the current approved calculation.`
-                      : available
-                        ? 'No additional governed nutrient evidence is published for this calculation.'
-                        : 'Nutrition evidence cannot currently be verified.'}
-                  </p>
-                </div>
-                <StatusBadge status={verificationStatus} />
-              </div>
+            <div className="ep-nutrition-review flex flex-wrap items-center justify-between gap-2 text-sm">
+              <span>{nutrition.length > 0 ? `${nutrition.length} reviewed nutrient values` : 'Independent nutrition review'}</span>
+              <StatusBadge status={verificationStatus} />
             </div>,
             productTargets.nutrition,
           )

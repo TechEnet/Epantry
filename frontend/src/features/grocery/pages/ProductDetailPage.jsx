@@ -36,6 +36,7 @@ import {
 import { getPublicPackOffers } from "../../marketplace/services/marketplace.service";
 
 import useProductDetail from "../hooks/useProductDetail";
+import { ProductAllergenDisclosure } from "../../foodIntelligence/components/FoodIntelligencePanel";
 
 import { useCurrentLocation } from "../../location/hooks/useCurrentLocation";
 import { useLocationStore } from "../../location/store/location.store";
@@ -2043,6 +2044,31 @@ export default function ProductDetailPage() {
   const imageCount = productGalleryItems.length;
   const selectedProductPhoto = productImages[activeProductPhoto] || productImages[0] || null;
 
+  const hostFacts = product.hostFoodFacts || product.hostSubmission?.foodFacts || null;
+  const catalogNutrition = product.nutrition || {};
+  const declaredNutrition = hostFacts?.nutrition || null;
+  const hasCatalogNutrition = Boolean(catalogNutrition.nutrients?.length);
+  const hasDeclaredNutrition = Boolean(declaredNutrition?.nutrients?.length);
+  const factsNutrition = hasCatalogNutrition || !declaredNutrition ? catalogNutrition : declaredNutrition;
+  const usesDeclaredNutrition = Boolean(product.isHostListing || (declaredNutrition && !hasCatalogNutrition));
+  const extraDeclaredNutrition = !product.isHostListing && hasCatalogNutrition && Boolean(declaredNutrition && (hasDeclaredNutrition || declaredNutrition.basis || declaredNutrition.servingSize));
+  const declaredAllergens = hostFacts?.allergens || [];
+  const catalogAllergens = product.allergens || [];
+  const factsAllergens = catalogAllergens.length ? catalogAllergens : declaredAllergens;
+  const factsIngredients = product.ingredientDeclarationText || hostFacts?.ingredientDeclarationText || "";
+  const allergenFacts = {
+    catalog: catalogAllergens,
+    seller: declaredAllergens,
+    statements: [
+      { text: product.allergenStatement, source: "Catalog" },
+      { text: hostFacts?.allergenStatement, source: "Seller" },
+    ],
+  };
+  const dietaryDeclaration = String(hostFacts?.dietary || product.hostSubmission?.dietary || "").trim().toLowerCase().replace(/[\s-]+/g, "_");
+  const dietaryLabels = { vegetarian: "Vegetarian", vegan: "Vegan", non_vegetarian: "Non-vegetarian", nonveg: "Non-vegetarian", other: "Other / mixed" };
+  const declaredDietaryLabel = dietaryLabels[dietaryDeclaration] || (dietaryDeclaration && dietaryDeclaration !== "not_declared" ? productDetailLabel(dietaryDeclaration) : "");
+  const renderServingSize = value => typeof value === "string" ? value.trim() : value ? formatQuantity(value) : "";
+
   const hasClaimsOrCertifications =
     product.claims?.length > 0 || product.certifications?.length > 0;
 
@@ -2467,50 +2493,94 @@ export default function ProductDetailPage() {
           </div>
         </section>
 
-        <section className="grid min-w-0 items-stretch gap-6 pb-0 pt-8 lg:grid-cols-[minmax(0,1fr)_minmax(0,0.85fr)] lg:gap-8 sm:pt-10 max-sm:grid-cols-[minmax(0,1fr)] max-sm:gap-5 max-sm:pt-5">
-          <div className="min-w-0 bg-[#EAF2F6] px-5 py-8 sm:px-8 sm:py-10 max-sm:px-3 max-sm:py-4">
-            <p className="text-sm font-semibold text-[#476B7C]">02 / Ingredients &amp; safety</p>
-            <h2 className="mb-2 mt-3 text-[29px] font-semibold tracking-[-0.045em] text-[#1C454D] sm:text-[36px] max-sm:mt-1.5 max-sm:text-[24px]">Ingredients & safety</h2>
-            <p className="mb-5 max-w-lg text-sm leading-6 text-[#51666A] max-sm:mb-2 max-sm:leading-5">
-              Product details, ingredients and dietary information in one place.
-            </p>
-            <div className="min-w-0">
+        <section className="ep-product-safety-grid" aria-label="Ingredients, safety and nutrition">
+          <style>{`
+            .ep-product-safety-grid { display:grid; grid-template-columns:minmax(0,1fr); align-items:stretch; gap:20px; padding-top:24px; min-width:0; }
+            .ep-product-safety-grid .ep-facts-panel { min-width:0; display:flex; flex-direction:column; border:1px solid #D7DDCF; border-radius:12px; overflow:hidden; background:#F7F6F2; }
+            .ep-product-safety-grid .ep-facts-heading { padding:20px 24px; display:flex; align-items:center; gap:14px; min-height:84px; border-bottom:1px solid #D7DDCF; }
+            .ep-product-safety-grid .ep-facts-heading--safety { background:#C56C42; color:#202421; }
+            .ep-product-safety-grid .ep-facts-heading--nutrition { background:#D7DDCF; color:#173F35; }
+            .ep-product-safety-grid .ep-facts-heading > p { margin:0; font-size:16px; font-weight:700; line-height:1.5; color:inherit !important; border-right:1px solid currentColor; padding-right:14px; }
+            .ep-product-safety-grid .ep-facts-heading > h2 { margin:0; font-size:clamp(23px,2.1vw,30px) !important; line-height:1.2 !important; letter-spacing:-.035em; font-weight:700; color:inherit !important; }
+            .ep-product-safety-grid .ep-facts-content { flex:1; min-width:0; padding:16px 22px 20px; background:#F7F6F2; overflow-wrap:anywhere; }
+            .ep-product-safety-grid .ep-facts-content--safety { display:flex; flex-direction:column; }
+            .ep-product-safety-grid .ep-facts-content--nutrition { display:flex; flex-direction:column; background:#E9EDE3; }
+            .ep-product-safety-grid .ep-facts-accordion { flex:1; background:transparent; border:0; }
+            .ep-product-safety-grid .ep-facts-accordion > details { border-bottom:1px solid #D7DDCF; }
+            .ep-product-safety-grid .ep-facts-accordion > details:last-child { border-bottom:0; }
+            .ep-product-safety-grid .ep-facts-accordion > details > summary { min-height:62px; padding:10px 8px; }
+            .ep-product-safety-grid .ep-facts-accordion > details > summary:hover { background:#E9EDE3; }
+            .ep-product-safety-grid .ep-facts-accordion > details[open] { border-left-color:#C56C42; }
+            .ep-product-safety-grid .ep-facts-accordion > details[open] > summary { background:#F2E2D7; }
+            .ep-product-safety-grid .ep-facts-accordion > details > summary > span:first-child > span:first-child { background:#E5E9DF; border:0; color:#173F35; }
+            .ep-product-safety-grid .ep-facts-accordion > details[open] > summary > span:first-child > span:first-child { background:#C56C42; color:#202421; }
+            .ep-product-safety-grid .ep-facts-accordion > details > summary > span:last-child { background:transparent; border:0; color:#173F35; }
+            .ep-product-safety-grid .ep-facts-accordion > details[open] > summary > span:last-child { background:#173F35; color:#F7F6F2; }
+            .ep-product-safety-grid .ep-facts-accordion > details > div { padding:12px 12px 16px; background:#F7F6F2; }
+            .ep-product-safety-grid .ep-nutrition-table { display:flex; flex-direction:column; min-width:0; border:1px solid #CCD4C5; border-radius:8px; overflow:hidden; background:#F7F6F2; }
+            .ep-product-safety-grid .ep-nutrition-table + .ep-nutrition-table { margin-top:12px; }
+            .ep-product-safety-grid .ep-nutrition-caption { background:#173F35; color:#F7F6F2 !important; padding:11px 16px; font-weight:600; font-size:14px; }
+            .ep-product-safety-grid .ep-nutrition-basis { background:#F7F6F2; padding:14px 16px; }
+            .ep-product-safety-grid .ep-nutrition-rows { display:flex; flex-direction:column; padding:0; }
+            .ep-product-safety-grid .ep-nutrition-rows > div { padding:13px 16px; min-height:48px; border-color:#D7DDCF; }
+            .ep-product-safety-grid .ep-nutrition-rows > div:nth-child(even) { background:#EDF0E7; }
+            .ep-product-safety-grid .ep-nutrition-rows dd { font-size:17px; color:#173F35; max-width:55%; text-align:right; overflow-wrap:anywhere; flex-shrink:1; }
+            .ep-product-safety-grid .ep-nutrition-review { border-top:1px solid #CCD4C5; padding:10px 0 0; color:#173F35; }
+            .ep-product-safety-grid #product-nutrition-intelligence-slot:not(:empty) { margin-top:12px; }
+            .ep-product-safety-grid .ep-allergen-unified:not(:empty) + .ep-allergen-fallback { display:none; }
+            .ep-product-safety-grid .ep-allergen-disclosure { display:grid; gap:12px; }
+            .ep-product-safety-grid .ep-allergen-statement { border-left:3px solid #C56C42; background:#F2E2D7; padding:12px 14px; }
+            .ep-product-safety-grid .ep-allergen-row { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1.4fr); gap:10px; padding:11px 0; border-bottom:1px solid #D7DDCF; }
+            .ep-product-safety-grid .ep-allergen-status { display:flex; flex-direction:column; align-items:flex-start; color:#173F35; }
+            .ep-product-safety-grid .ep-allergen-meta, .ep-product-safety-grid .ep-allergen-caution { font-size:13px; line-height:1.45; color:#53635A; }
+            @media(min-width:1024px) {
+              .ep-product-safety-grid { grid-template-columns:repeat(2,minmax(0,1fr)); gap:24px; padding-top:36px; }
+              .ep-product-safety-grid:not(:has(.ep-facts-accordion details[open])) .ep-nutrition-table:first-child:not(:has(+ .ep-nutrition-table)) { flex:1; }
+              .ep-product-safety-grid:not(:has(.ep-facts-accordion details[open])) .ep-nutrition-table:first-child:not(:has(+ .ep-nutrition-table)) .ep-nutrition-rows { flex:1; }
+              .ep-product-safety-grid:not(:has(.ep-facts-accordion details[open])) .ep-nutrition-table:first-child:not(:has(+ .ep-nutrition-table)) .ep-nutrition-rows > div { flex:1; }
+              .ep-product-safety-grid:not(:has(.ep-facts-accordion details[open])) .ep-facts-accordion { display:flex; flex-direction:column; }
+              .ep-product-safety-grid:not(:has(.ep-facts-accordion details[open])) .ep-facts-accordion > details { flex:1; display:flex; flex-direction:column; justify-content:center; }
+            }
+            @media(max-width:639px) {
+              .ep-product-safety-grid { gap:18px; padding-top:20px; }
+              .ep-product-safety-grid .ep-facts-heading { padding:16px 12px; min-height:68px; gap:10px; }
+              .ep-product-safety-grid .ep-facts-content { padding:10px 10px 14px; }
+              .ep-product-safety-grid .ep-facts-accordion > details > summary { min-height:58px; padding:8px 4px; }
+              .ep-product-safety-grid .ep-nutrition-caption, .ep-product-safety-grid .ep-nutrition-basis, .ep-product-safety-grid .ep-nutrition-rows > div { padding:11px 12px; }
+            }
+          `}</style>
+          <div className="ep-facts-panel">
+            <header className="ep-facts-heading ep-facts-heading--safety">
+              <p>02</p>
+              <h2>Ingredients & safety</h2>
+            </header>
+            <div className="ep-facts-content ep-facts-content--safety">
+              <div className="ep-facts-accordion min-w-0">
               <DetailCard
                 title="Ingredients"
                 icon={Package}
-                description="Ingredients used in this product"
               >
                 <div className="space-y-4">
-                  {product.ingredientDeclarationText && (
+                  {factsIngredients && (
                     <div className="border-l-[3px] border-[#C86C42] bg-[#F8F1E8] px-5 py-4">
-                      <div className="flex items-center gap-2">
-                        <span className="grid h-8 w-8 place-items-center rounded-lg bg-emerald-700 text-white">
-                          <Package size={15} aria-hidden="true" />
-                        </span>
-                        <div>
-                          <p className="text-[13px] font-black uppercase tracking-[0.12em] text-emerald-700">
-                            {product.isHostListing ? "Ingredient list" : "Ingredient declaration"}
-                          </p>
-                          <p className="mt-0.5 text-[13px] text-stone-500">
-                            {product.isHostListing ? "As provided for this product" : "Published ingredient details"}
-                          </p>
-                        </div>
-                      </div>
-
-                      <p className="mt-3 text-sm font-semibold leading-6 text-stone-800">
-                        {product.ingredientDeclarationText}
+                      <p className="text-sm font-semibold text-[#173F35]">{product.isHostListing || (!product.ingredientDeclarationText && hostFacts?.ingredientDeclarationText) ? "Seller declaration" : "Ingredient declaration"}</p>
+                      <p className="mt-2 whitespace-pre-wrap text-[15px] leading-6 text-stone-800">
+                        {factsIngredients}
                       </p>
                     </div>
                   )}
 
+                  {hostFacts?.ingredientDeclarationText && product.ingredientDeclarationText && hostFacts.ingredientDeclarationText !== product.ingredientDeclarationText && (
+                    <div className="border-l-[3px] border-[#C56C42] bg-[#F7F6F2] px-4 py-3"><p className="font-semibold">Seller-declared ingredients</p><p className="mt-1 whitespace-pre-wrap">{hostFacts.ingredientDeclarationText}</p></div>
+                  )}
                   {product.ingredients?.length > 0 ? (
                     <div>
                       <div className="mb-2 flex items-center justify-between gap-3">
                         <p className="text-[13px] font-black uppercase tracking-[0.12em] text-stone-400">
-                          Recognized ingredients
+                          Ingredients
                         </p>
                         <span className="rounded-full border border-emerald-100 bg-emerald-50 px-2.5 py-1 text-[13px] font-black text-emerald-700">
-                          {product.ingredients.length} mapped
+                          {product.ingredients.length}
                         </span>
                       </div>
 
@@ -2529,22 +2599,13 @@ export default function ProductDetailPage() {
                         ))}
                       </div>
                     </div>
-                  ) : (
-                    <div className="border-l-2 border-[#d0d9cf] bg-[#F9F9F4] px-4 py-3">
-                      <p className="text-sm leading-5 text-stone-500">
-                        {product.ingredientDeclarationText
-                          ? "Canonical ingredient mapping is still pending. The reviewed package declaration is shown above."
-                          : "No ingredient list available."}
-                      </p>
-                    </div>
-                  )}
+                  ) : !factsIngredients ? <p className="text-sm text-stone-600">No ingredient list available.</p> : null}
                 </div>
               </DetailCard>
 
               <DetailCard
                 title="Product origin"
                 icon={Globe2}
-                description="Country and manufacturer details"
               >
                 <div className="grid gap-3 sm:grid-cols-2">
                   <div className="border-l-[3px] border-[#173F35] bg-[#EDF1EA] px-5 py-4">
@@ -2581,7 +2642,13 @@ export default function ProductDetailPage() {
                 </div>
               </DetailCard>
 
-              <DetailCard title="Published claims & certifications" icon={BadgeCheck} description="Claims and certifications listed for this product">
+              <DetailCard title="Published claims & certifications" icon={BadgeCheck}>
+                {hostFacts?.claimsText && (
+                  <div className="mb-3 border-l-[3px] border-[#C56C42] bg-[#F7F6F2] px-4 py-3">
+                    <p className="font-semibold">Seller-declared label claims</p>
+                    <p className="mt-1 whitespace-pre-wrap">{hostFacts.claimsText}</p>
+                  </div>
+                )}
                 {hasClaimsOrCertifications ? (
                   <div className="flex flex-wrap gap-2">
                     {product.claims?.map((claim, index) => (
@@ -2609,198 +2676,67 @@ export default function ProductDetailPage() {
                       </span>
                     ))}
                   </div>
-                ) : (
-                  <p className="border-l-[3px] border-[#9DB9B0] bg-white/70 px-4 py-3 text-sm leading-6 text-[#566660]">
-                    No claims or certifications listed.
-                  </p>
-                )}
+                ) : <p className="text-sm text-[#566660]">{hostFacts?.claimsText ? "No separate certifications listed." : "No claims or certifications listed."}</p>}
               </DetailCard>
 
               <DetailCard
                 title="Allergens"
                 icon={ShieldCheck}
-                description="Allergens listed for this product"
               >
-                <div className="space-y-4">
-                  {product.allergenStatement && !(
-                    product.isHostListing &&
-                    product.allergens?.length > 0 &&
-                    /^[\w\s-]+:\s*(?:declared|contains|may contain)$/i.test(String(product.allergenStatement).trim())
-                  ) ? (
-                    <div className="border-l-[3px] border-[#c77b42] bg-[#FFF1DF] px-5 py-4">
-                      <div className="flex items-start gap-3">
-                        <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-amber-500 text-white shadow-sm">
-                          <ShieldCheck size={16} aria-hidden="true" />
-                        </span>
-                        <div className="min-w-0">
-                          <p className="text-[13px] font-black uppercase tracking-[0.12em] text-amber-800">
-                            {product.isHostListing ? "Allergen statement" : "Package allergen statement"}
-                          </p>
-                          <p className="mt-1.5 text-sm font-bold leading-5 text-stone-900">
-                            {product.allergenStatement}
-                          </p>
-                        </div>
-                      </div>
-                    </div>
-                  ) : null}
-
-                  {product.allergens?.length > 0 ? (
-                    <div>
-                      <p className="mb-2 text-[14px] font-semibold text-[#49685F]">Allergen details</p>
-
-                      <div className="grid gap-2 sm:grid-cols-2">
-                        {product.allergens.map((allergen, index) => (
-                          <div
-                            key={`${allergen.allergenKey}-${index}`}
-                            className="flex items-center justify-between gap-3 border-b border-[#D2DED9] bg-[#F9FCFA] px-3 py-3"
-                          >
-                            <span className="text-sm font-black capitalize text-stone-800">
-                              {allergen.allergenKey}
-                            </span>
-                            <span className="shrink-0 rounded-full bg-white px-2 py-1 text-[13px] font-black uppercase tracking-wide text-stone-500 shadow-sm">
-                              {String(allergen.relationType || "Declared").replaceAll("_", " ")}
-                            </span>
-                          </div>
-                        ))}
-                      </div>
-                    </div>
-                  ) : (
-                    <div className="border-l-2 border-[#d0d9cf] bg-[#F9F9F4] px-4 py-3">
-                      <p className="text-sm leading-5 text-stone-500">
-                        {product.allergenStatement
-                          ? "See the allergen statement above."
-                          : "No allergen information available."}
-                      </p>
-                    </div>
-                  )}
-
-                  <div id="product-allergen-intelligence-slot" />
-                </div>
+                <div className="ep-allergen-unified" id="product-allergen-intelligence-slot" data-allergen-facts={JSON.stringify(allergenFacts)} />
+                <div className="ep-allergen-fallback"><ProductAllergenDisclosure facts={allergenFacts} /></div>
               </DetailCard>
 
-              {product.isHostListing ? (
-                <>
-                  <DetailCard
-                    title="Dietary"
-                    icon={ShieldCheck}
-                    description="Vegetarian, vegan or non-vegetarian"
-                  >
-                    {(() => {
-                      const declared = String(product.hostSubmission?.dietary || '').trim().toLowerCase().replace(/[\s-]+/g, '_');
-                      const choices = {
-                        vegetarian: { label: 'Vegetarian', colour: '#16803D' },
-                        vegan: { label: 'Vegan', colour: '#16803D' },
-                        non_vegetarian: { label: 'Non-vegetarian', colour: '#8B3F27' },
-                        nonveg: { label: 'Non-vegetarian', colour: '#8B3F27' },
-                      };
-                      const selected = choices[declared];
-                      return (
-                        <div className="space-y-3">
-                          <div className="inline-flex items-center gap-3 border-b border-[#C8D5D2] bg-white/80 px-4 py-3">
-                            {selected ? (
-                              <span
-                                aria-hidden="true"
-                                className="grid h-7 w-7 shrink-0 place-items-center rounded-[3px] border-[2px]"
-                                style={{ borderColor: selected.colour }}
-                              >
-                                <span className="h-3.5 w-3.5 rounded-full" style={{ backgroundColor: selected.colour }} />
-                              </span>
-                            ) : (
-                              <ShieldCheck className="text-[#718078]" size={24} aria-hidden="true" />
-                            )}
-                            <span className="text-[16px] font-semibold text-[#173F35]">
-                              {selected?.label || (declared === 'other' ? 'Other dietary preference' : 'Not declared')}
-                            </span>
-                          </div>
-                        </div>
-                      );
-                    })()}
-                  </DetailCard>
-
-                  <DetailCard
-                    title="Calculation source & rule lineage"
-                    icon={Factory}
-                    description="Source of product and nutrition details"
-                  >
-                    <dl className="divide-y divide-[#D2DED9] text-[15px]">
-                      <div className="grid gap-1 py-3 sm:grid-cols-[148px_minmax(0,1fr)] sm:gap-4">
-                        <dt className="font-semibold text-[#173F35]">Listing source</dt>
-                        <dd>Seller-supplied product details</dd>
-                      </div>
-                      <div className="grid gap-1 py-3 sm:grid-cols-[148px_minmax(0,1fr)] sm:gap-4">
-                        <dt className="font-semibold text-[#173F35]">Nutrition reference</dt>
-                        <dd>{product.nutrition?.basis ? productDetailLabel(product.nutrition.basis) : 'Not specified'}</dd>
-                      </div>
-                      <div className="grid gap-1 py-3 sm:grid-cols-[148px_minmax(0,1fr)] sm:gap-4">
-                        <dt className="font-semibold text-[#173F35]">Allergen source</dt>
-                        <dd>Product listing</dd>
-                      </div>
-                    </dl>
-                  </DetailCard>
-
-                  <DetailCard
-                    title="Product Food Intelligence"
-                    icon={ShieldCheck}
-                    description="At-a-glance food information"
-                  >
-                    <dl className="divide-y divide-[#D2DED9]">
-                      <div className="flex flex-wrap items-center justify-between gap-2 py-3">
-                        <dt className="font-semibold text-[#173F35]">Nutrition</dt>
-                        <dd>{product.nutrition?.nutrients?.length ? `${product.nutrition.nutrients.length} nutrients listed` : 'No values listed'}</dd>
-                      </div>
-                      <div className="flex flex-wrap items-center justify-between gap-2 py-3">
-                        <dt className="font-semibold text-[#173F35]">Allergens</dt>
-                        <dd>{product.allergens?.length ? `${product.allergens.length} allergen entries` : 'No entries listed'}</dd>
-                      </div>
-                      <div className="flex flex-wrap items-center justify-between gap-2 py-3">
-                        <dt className="font-semibold text-[#173F35]">Information provided by</dt>
-                        <dd>Seller</dd>
-                      </div>
-                    </dl>
-                  </DetailCard>
-                </>
-              ) : (
-                <>
-                  <div id="product-dietary-intelligence-slot" />
-
-                  <div id="product-lineage-intelligence-slot" />
-
-                  <div id="product-food-intelligence-slot" />
-                </>
-              )}
+              <DetailCard title="Dietary" icon={BadgeCheck}>
+                {declaredDietaryLabel && <div className="mb-3 flex items-center gap-3 border-l-[3px] border-[#C56C42] bg-[#F7F6F2] px-4 py-3">
+                  {["vegetarian", "vegan", "non_vegetarian", "nonveg"].includes(dietaryDeclaration) && <span aria-hidden="true" className="grid h-6 w-6 shrink-0 place-items-center rounded-[3px] border-2" style={{ borderColor: ["vegetarian", "vegan"].includes(dietaryDeclaration) ? "#16803D" : "#8B3F27" }}>
+                    {["vegetarian", "vegan"].includes(dietaryDeclaration) ? <span className="h-3 w-3 rounded-full bg-[#16803D]" /> : <span className="h-0 w-0 border-x-[6px] border-b-[10px] border-x-transparent border-b-[#8B3F27]" />}
+                  </span>}
+                  <div><p className="text-sm text-[#536B64]">Seller-declared food preference</p><p className="font-semibold text-[#173F35]">{declaredDietaryLabel}</p></div>
+                </div>}
+                {product.isHostListing ? (!declaredDietaryLabel && <p>Not declared</p>) : <div id="product-dietary-intelligence-slot" />}
+              </DetailCard>
+              <DetailCard title="Calculation source & rule lineage" icon={Factory}>
+                {(product.isHostListing || hostFacts) && <dl className="mb-3 divide-y divide-[#D2DED9] text-[15px]">
+                  <div className="flex flex-wrap justify-between gap-2 py-3"><dt className="font-semibold text-[#173F35]">Listing source</dt><dd>Seller-supplied product details</dd></div>
+                  <div className="flex flex-wrap justify-between gap-2 py-3"><dt className="font-semibold text-[#173F35]">Nutrition reference</dt><dd>{(declaredNutrition?.basis || factsNutrition.basis) ? productDetailLabel(declaredNutrition?.basis || factsNutrition.basis) : "Not specified"}</dd></div>
+                  <div className="flex flex-wrap justify-between gap-2 py-3"><dt className="font-semibold text-[#173F35]">Allergen source</dt><dd>Product listing</dd></div>
+                </dl>}
+                {!product.isHostListing && <div id="product-lineage-intelligence-slot" />}
+              </DetailCard>
+              <DetailCard title="Product Food Intelligence" icon={ShieldCheck}>
+                {(product.isHostListing || hostFacts) && <dl className="mb-3 divide-y divide-[#D2DED9]">
+                  <div className="flex flex-wrap justify-between gap-2 py-3"><dt className="font-semibold text-[#173F35]">Nutrition</dt><dd>{(declaredNutrition?.nutrients || factsNutrition.nutrients || []).length} seller-declared values</dd></div>
+                  <div className="flex flex-wrap justify-between gap-2 py-3"><dt className="font-semibold text-[#173F35]">Allergens</dt><dd>{(hostFacts ? declaredAllergens : factsAllergens).length} seller-declared entries</dd></div>
+                  <div className="flex flex-wrap justify-between gap-2 py-3"><dt className="font-semibold text-[#173F35]">Information provided by</dt><dd>Seller</dd></div>
+                </dl>}
+                {!product.isHostListing && <div id="product-food-intelligence-slot" />}
+              </DetailCard>
+              </div>
             </div>
           </div>
-          <div className="min-w-0 h-full border-t-[3px] border-[#66557B] bg-[#F0EAF7] px-5 pb-6 pt-7 sm:px-8 sm:pb-9 sm:pt-9 max-sm:h-auto max-sm:px-4 max-sm:py-4">
-            <p className="text-sm font-semibold text-[#355F4C]">03 / Nutrition</p>
-            <h2 className="mt-3 text-[28px] font-medium tracking-[-0.045em] text-[#202421] sm:text-4xl max-sm:mt-1.5 max-sm:text-[24px]">Nutrition facts</h2>
-            <dl className="mt-6 grid grid-cols-2 gap-4 border-b border-[#CDD8CD] pb-5 max-sm:mt-3 max-sm:pb-3">
-              <div><dt className="text-[13px] font-medium text-[#6B776C]">Basis</dt><dd className="mt-1 text-[15px] font-semibold text-[#202421]">{product.nutrition?.basis ? productDetailLabel(product.nutrition.basis) : "Not declared"}</dd></div>
-              <div><dt className="text-[13px] font-medium text-[#6B776C]">Serving size</dt><dd className="mt-1 text-[15px] font-semibold text-[#202421]">{product.nutrition?.servingSize ? formatQuantity(product.nutrition.servingSize) : product.servingSize || "Not declared"}</dd></div>
-            </dl>
-            <div className="mt-4">
-              {product.nutrition?.nutrients?.length > 0 ? (
-                <div className="divide-y divide-stone-200">
-                  {product.nutrition.nutrients.map((nutrient, index) => (
-                    <div
-                      key={`${nutrient.nutrientKey}-${index}`}
-                      className="flex items-center justify-between gap-3 py-2.5 text-[12px] sm:gap-4 sm:py-3.5 sm:text-sm max-sm:text-sm max-sm:py-2.5"
-                    >
-                      <span className="font-bold capitalize text-stone-600">
-                        {nutrient.nutrientKey}
-                      </span>
-                      <span className="rounded-lg bg-emerald-50 px-2 py-0.5 font-black text-emerald-950 sm:px-2.5 sm:py-1">
-                        {nutrient.amount} {nutrient.unit}
-                      </span>
-                    </div>
-                  ))}
-                </div>
-              ) : (
-                <p className="text-sm text-stone-500">
-                  Nutrition facts are not currently published.
-                </p>
-              )}
-
-              <div id="product-nutrition-intelligence-slot" className="mt-5" />
+          <div className="ep-facts-panel">
+            <header className="ep-facts-heading ep-facts-heading--nutrition">
+              <p>03</p>
+              <h2>Nutrition facts</h2>
+            </header>
+            <div className="ep-facts-content ep-facts-content--nutrition">
+            {[
+              { key: "primary", data: factsNutrition, label: usesDeclaredNutrition ? "Seller-declared · unverified" : "Published nutrition" },
+              ...(extraDeclaredNutrition ? [{ key: "declared", data: declaredNutrition, label: "Seller-declared · unverified" }] : []),
+            ].map(({ key, data, label }) => (
+              <div key={key} className="ep-nutrition-table">
+                <div className="ep-nutrition-caption">{label}</div>
+                <dl className="ep-nutrition-basis grid grid-cols-2 gap-3 border-b border-[#D7DDCF]">
+                  <div><dt className="text-sm text-[#536B64]">Basis</dt><dd className="mt-1 break-words font-semibold">{data.basis ? productDetailLabel(data.basis) : "Not declared"}</dd></div>
+                  <div><dt className="text-sm text-[#536B64]">Serving size</dt><dd className="mt-1 break-words font-semibold">{renderServingSize(data.servingSize) || (key === "primary" ? product.servingSize : "") || "Not declared"}</dd></div>
+                </dl>
+                {data.nutrients?.length ? <dl className="ep-nutrition-rows divide-y divide-[#D7DDCF]">
+                  {data.nutrients.map((nutrient, index) => <div key={`${nutrient.nutrientKey}-${index}`} className="flex items-center justify-between gap-3 py-3 text-sm sm:text-[15px]"><dt className="min-w-0 break-words font-medium text-[#202421]">{productDetailLabel(nutrient.nutrientKey)}</dt><dd className="shrink-0 font-semibold tabular-nums text-[#173F35]">{nutrient.amount == null ? "Not declared" : `${nutrient.amount} ${nutrient.unit || ""}`.trim()}</dd></div>)}
+                </dl> : <p className="px-4 py-4 text-sm text-[#536B64]">Nutrition values have not been declared.</p>}
+              </div>
+            ))}
+            <div id="product-nutrition-intelligence-slot" data-seller-nutrition={String(usesDeclaredNutrition && hasDeclaredNutrition)} />
             </div>
           </div>
         </section>

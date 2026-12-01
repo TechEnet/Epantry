@@ -4,11 +4,12 @@ export const LISTING_TYPES = Object.freeze(['grocery', 'brand_recipe', 'kitchen_
 export const LISTING_CATEGORIES = Object.freeze([
   'grocery', 'breakfast', 'brunch', 'lunch', 'dinner', 'snacks', 'drinks', 'sweets',
   'desserts', 'bakery', 'main_course', 'side_dish', 'other',
+  'starters', 'soups', 'salads', 'sauces_dips',
 ])
 const ALLOWED_UNITS = new Set(['g', 'kg', 'ml', 'l', 'piece', 'tsp', 'tbsp', 'cup'])
 // Optional Hybrid grocery facets, persisted without changing the legacy grocery category.
-const GROCERY_SUBCATEGORIES = new Set(['vegetables','fruits','dairy','eggs','meat_poultry','seafood','grains_rice','pulses_legumes','spices_condiments','oils_ghee','canned_jarred','packaged_snacks','packaged_food','frozen_food','beverages','bakery_bread','other_grocery'])
-const PACKAGING_TYPES = new Set(['loose','packet','can','jar','bottle','box','tray','other'])
+const GROCERY_SUBCATEGORIES = new Set(['vegetables', 'fruits', 'herbs', 'mushrooms', 'dairy', 'eggs', 'meat_poultry', 'seafood', 'plant_based', 'grains_rice', 'pulses_legumes', 'flour_baking', 'nuts_seeds', 'sugar_sweeteners', 'spices_condiments', 'oils_ghee', 'pasta_noodles', 'canned_jarred', 'packaged_snacks', 'packaged_food', 'ready_to_eat', 'frozen_food', 'bakery_bread', 'confectionery', 'beverages', 'tea_coffee', 'other_grocery'])
+const PACKAGING_TYPES = new Set(['loose', 'packet', 'sachet', 'vacuum_pack', 'wrap', 'bag', 'can', 'jar', 'bottle', 'box', 'tray', 'tub', 'clamshell', 'container', 'tetra_pack', 'other'])
 // Grocery photo roles are optional metadata; image URLs remain unchanged for public consumers.
 const GROCERY_IMAGE_ROLES = new Set(['front_of_pack','ingredients_panel','allergen_statement','nutrition_panel','barcode','back_manufacturer_panel','certification_mark'])
 const WORKSPACE_TYPES = new Set(['b2b', 'brand_seller', 'chef_restaurant', 'hybrid'])
@@ -104,6 +105,9 @@ export function normalizeListingPacket(raw = {}) {
     category: text(input.category, 50),
     grocerySubcategory: type === 'grocery' && GROCERY_SUBCATEGORIES.has(input.grocerySubcategory) ? input.grocerySubcategory : '',
     packagingType: type === 'grocery' && PACKAGING_TYPES.has(input.packagingType) ? input.packagingType : '',
+    grocerySubcategoryOther: type === 'grocery' && input.grocerySubcategory === 'other_grocery' ? text(input.grocerySubcategoryOther, 100) : '',
+    recipeCategoryOther: recipeAllowed && input.category === 'other' ? text(input.recipeCategoryOther, 100) : '',
+    packagingTypeOther: type === 'grocery' && input.packagingType === 'other' ? text(input.packagingTypeOther, 100) : '',
     images,
     imageRoles,
     videoUrl: recipeAllowed ? cleanUrl(input.videoUrl) : '',

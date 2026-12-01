@@ -36,6 +36,35 @@ export function publishedHostRecord(record) {
 
 // Public read model for approved Host listing packets. Never expose
 // private Host-cost, inventory, delivery service-area or raw operational data.
+// Explicit public projection: no costs, private evidence notes, or draft data.
+export function publicHostFoodFacts(packet = {}) {
+  const text = value => String(value ?? '').trim()
+  const entries = [['energyKcal', 'Energy', 'kcal'], ['proteinG', 'Protein', 'g'],
+    ['carbohydrateG', 'Carbohydrate', 'g'], ['fatG', 'Fat', 'g'],
+    ['fiberG', 'Fibre', 'g'], ['sugarG', 'Sugar', 'g'], ['sodiumMg', 'Sodium', 'mg']]
+  const source = packet.nutrition || {}
+  const nutrients = entries.flatMap(([field, nutrientKey, unit]) => {
+    const raw = source[field]
+    if (raw == null || (typeof raw !== 'number' && typeof raw !== 'string') || text(raw) === '') return []
+    const amount = Number(raw)
+    return Number.isFinite(amount) && amount >= 0 ? [{ nutrientKey, amount, unit }] : []
+  })
+  const allergens = (Array.isArray(packet.allergens) ? packet.allergens : []).flatMap(item => {
+    const allergenKey = text(item?.key)
+    const relationType = text(item?.relationship)
+    return allergenKey && ['contains', 'may_contain', 'does_not_contain', 'unknown'].includes(relationType)
+      ? [{ allergenKey, relationType }] : []
+  })
+  return {
+    nutrition: { basis: text(source.basis), servingSize: text(packet.servingSize), nutrients },
+    allergens,
+    allergenStatement: text(packet.labelDeclaration?.allergens),
+    ingredientDeclarationText: text(packet.labelDeclaration?.ingredients),
+    claimsText: text(packet.labelDeclaration?.claims),
+    dietary: text(packet.dietary),
+  }
+}
+
 export function publicListing(record) {
   const approved = publishedHostRecord(record)
   const packet = approved.packet || {}
@@ -99,6 +128,7 @@ export function publicListing(record) {
       ...(approved.type === 'grocery' ? { declaredListPrice: packet.selling?.listPrice ?? null } : {}),
       currency: 'INR', purchasable: false,
     } : null,
+    ...(approved.type === 'grocery' ? { foodFacts: publicHostFoodFacts(packet) } : {}),
     foodEvidenceStatus: 'host_declared_unverified',
     approvedAt: record.approvedAt,
   }
