@@ -1,3 +1,4 @@
+import { getPublicBrowse } from '../../../api/apiClient'
 import {
   apiClient,
 } from '../../../api/apiClient'
@@ -94,7 +95,7 @@ export async function getProductFoodIntelligence(
   productVersionId,
 ) {
   const response =
-    await apiClient.get(
+    await getPublicBrowse(
       `/products/${encodePathValue(
         productVersionId,
       )}/food-intelligence`,
@@ -115,7 +116,7 @@ export async function getRecipeFoodIntelligence(
   recipeVersionId,
 ) {
   const response =
-    await apiClient.get(
+    await getPublicBrowse(
       `/recipes/${encodePathValue(
         recipeVersionId,
       )}/food-intelligence`,

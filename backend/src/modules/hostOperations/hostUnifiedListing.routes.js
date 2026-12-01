@@ -117,11 +117,8 @@ async function resolvePublishedCatalog(packet) {
   try {
     const canonical = await validateOfferCanonicalPack(version.packId)
     if (String(canonical.currentVersion?._id) !== String(version._id)) return null
-    const [pack, variant, family] = await Promise.all([
-      Pack.findById(version.packId).select('packKey').lean(),
-      ProductVariant.findById(canonical.variant._id).select('variantKey').lean(),
-      ProductFamily.findById(canonical.family._id).select('slug').lean(),
-    ])
+    // validateOfferCanonicalPack already loaded these exact active documents.
+    const { pack, variant, family } = canonical
     const slug = buildPublicProductSlug({ familySlug: family?.slug,
       variantKey: variant?.variantKey, packKey: pack?.packKey })
     return { packId: String(version.packId), productPath: slug ? `/grocery/product/${slug}` : null }
@@ -159,10 +156,12 @@ async function resolveRecordPublishedCatalog(record) {
   return resolvePublishedCatalog({ ...approved.packet,
     catalogProductVersionId: String(draft.catalogProductVersionId) })
 }
-async function approvedPublicProjection(record) {
-  const approved = publishedHostRecord(record)
-  const catalog = await resolveRecordPublishedCatalog(record)
-  const trader = await DsaTraderProfile.findOne({ ownerUserId: record.ownerUserId, status: 'verified' }).lean()
+async function approvedPublicProjection(record, knownTrader = undefined) {
+  const [catalog, trader] = await Promise.all([
+    resolveRecordPublishedCatalog(record),
+    knownTrader !== undefined ? Promise.resolve(knownTrader) :
+      DsaTraderProfile.findOne({ ownerUserId: record.ownerUserId, status: 'verified' }).lean(),
+  ])
   return publicListing({ ...record, publicTrader: publicTrader(trader),
     verifiedPackId: catalog?.packId || null,
     verifiedProductPath: catalog?.productPath || null,
@@ -1232,19 +1231,23 @@ router.get('/public/host-listings', wrap(async (req, res) => {
   // Group approved listings by Host without exposing private owner account IDs.
   // Marketplace businesses are public-facing; fallback labels remain anonymous.
   const ownerIds = [...new Set(rows.map(row => String(row.ownerUserId || '')).filter(objectId))]
-  const organizations = ownerIds.length ? await MarketplaceOrganization.find({
-    ownerUserId: { $in: ownerIds }, status: 'active',
-  }).select('ownerUserId displayName').lean() : []
+  const [organizations, verifiedTraders] = ownerIds.length ? await Promise.all([
+    MarketplaceOrganization.find({ ownerUserId: { $in: ownerIds }, status: 'active' }).select('ownerUserId displayName').lean(),
+    DsaTraderProfile.find({ ownerUserId: { $in: ownerIds }, status: 'verified' }).lean(),
+  ]) : [[], []]
   const nameByOwner = new Map(organizations.map(org => [String(org.ownerUserId), String(org.displayName || '').trim()]))
-  const verifiedTraders = ownerIds.length ? await DsaTraderProfile.find({
-    ownerUserId: { $in: ownerIds }, status: 'verified',
-  }).lean() : []
-  const traderByOwner = new Map(verifiedTraders.map(t => [String(t.ownerUserId), publicTrader(t)]))
+  const traderByOwner = new Map()
+  const ambiguousTraders = new Set()
+  for (const trader of verifiedTraders) {
+    const ownerId = String(trader.ownerUserId)
+    if (traderByOwner.has(ownerId)) ambiguousTraders.add(ownerId)
+    else traderByOwner.set(ownerId, trader)
+  }
   const listings = await Promise.all(rows.map(async row => {
     const ownerId = String(row.ownerUserId || '')
     const key = createHash('sha256').update(`epantry-public-host:${ownerId}`).digest('hex').slice(0, 20)
     const hostName = nameByOwner.get(ownerId) || `EPANTRY Host ${key.slice(0, 4).toUpperCase()}`
-    return approvedPublicProjection({ ...row, publicHost: { id: key, name: hostName }, publicTrader: traderByOwner.get(ownerId) || null })
+    return approvedPublicProjection({ ...row, publicHost: { id: key, name: hostName } }, ambiguousTraders.has(ownerId) || !objectId(ownerId) ? undefined : traderByOwner.get(ownerId) || null)
   }))
   respond(res, { listings })
 }))

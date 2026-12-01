@@ -2197,7 +2197,7 @@ function buildPublishedVersionMatch(
 |--------------------------------------------------------------------------
 */
 
-function buildHierarchyLookupPipeline() {
+function buildHierarchyLookupPipeline({ packMatch = {}, variantMatch = {}, familyMatch = {} } = {}) {
   return [
     {
       $lookup: {
@@ -2224,6 +2224,7 @@ function buildHierarchyLookupPipeline() {
       $match: {
         'pack.status':
           'active',
+        ...packMatch,
       },
     },
 
@@ -2254,6 +2255,7 @@ function buildHierarchyLookupPipeline() {
       $match: {
         'variant.status':
           'active',
+        ...variantMatch,
       },
     },
 
@@ -2284,6 +2286,7 @@ function buildHierarchyLookupPipeline() {
       $match: {
         'family.status':
           'active',
+        ...familyMatch,
       },
     },
 
@@ -2588,10 +2591,6 @@ export function buildPublicProductPipeline({
     })
   }
 
-  if (includeBrowseCategory) {
-    pipeline.push(...buildPublicBrowseClassificationPipeline())
-  }
-
   pipeline.push(
     {
       $sort: {
@@ -2619,6 +2618,7 @@ export function buildPublicProductPipeline({
             $limit:
               normalizedLimit,
           },
+          ...(includeBrowseCategory ? buildPublicBrowseClassificationPipeline() : []),
         ],
 
         metadata: [
@@ -2891,22 +2891,11 @@ export async function getPublicProductBySlug(
           ),
       },
 
-      ...buildHierarchyLookupPipeline(),
-
-      {
-        $match: {
-          'family.slug':
-            parsed.familySlug,
-
-          'variant.variantKey': {
-            $in: variantKeyCandidates,
-          },
-
-          'pack.packKey': {
-            $in: packKeyCandidates,
-          },
-        },
-      },
+      ...buildHierarchyLookupPipeline({
+        packMatch: { 'pack.packKey': { $in: packKeyCandidates } },
+        variantMatch: { 'variant.variantKey': { $in: variantKeyCandidates } },
+        familyMatch: { 'family.slug': parsed.familySlug },
+      }),
 
       {
         $sort: {
@@ -2940,18 +2929,15 @@ export async function getPublicProductBySlug(
     )
   }
 
-  const enrichedVersion =
-    await enrichProductWithPrivacyClearedImages(
-      version,
-    )
-
-  const detailVersion =
-    await enrichProductWithApprovedNpiFacts(
-      enrichedVersion,
-    )
-
+  // All three reads depend only on the same published version. Preserve every
+  // existing approval/privacy check and combine their disjoint results.
+  const [imageVersion, factsVersion, hostFoodFacts] = await Promise.all([
+    enrichProductWithPrivacyClearedImages(version),
+    enrichProductWithApprovedNpiFacts(version),
+    readManagedHostFoodFacts(version),
+  ])
+  const detailVersion = { ...factsVersion, images: imageVersion.images }
   const product = serializePublicProductRecord(detailVersion, { detail: true })
-  const hostFoodFacts = await readManagedHostFoodFacts(version)
   // Keep governed catalog facts intact. The detail screen renders seller
   // declarations separately when there is a different published value.
   return hostFoodFacts ? { ...product, hostFoodFacts } : product

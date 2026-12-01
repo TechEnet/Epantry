@@ -1,7 +1,32 @@
 import { useEffect, useState } from "react";
 import { useLocation } from "react-router-dom";
+import { API_AUTH_SESSION_INVALIDATED_EVENT } from "../../../api/apiClient";
+
+// Only the derived food mode, never the preference payload or personal data.
+// One account at a time, in memory, with an authoritative re-read on entry.
+let verifiedMode = null;
+let modeEpoch = 0;
+function invalidateMode() { verifiedMode = null; modeEpoch += 1; }
+function getVerifiedMode(accountId, defaultDiet) {
+  if (verifiedMode?.accountId === accountId && verifiedMode.defaultDiet === defaultDiet && verifiedMode.expires > Date.now()) {
+    return { diet: verifiedMode.diet, failed: false };
+  }
+  return null;
+}
 import { useAuth } from "../../auth/context/AuthContext";
 import { ACCOUNT_FOOD_PREFERENCES_CHANGED_EVENT, getAccountPreferences } from "../services/account.service";
+
+if (typeof window !== "undefined") {
+  window.addEventListener(ACCOUNT_FOOD_PREFERENCES_CHANGED_EVENT, invalidateMode);
+  window.addEventListener(API_AUTH_SESSION_INVALIDATED_EVENT, invalidateMode);
+  window.addEventListener("epantry:public-food-mode-invalidated", invalidateMode);
+  if (import.meta.hot) import.meta.hot.dispose(() => {
+    window.removeEventListener(ACCOUNT_FOOD_PREFERENCES_CHANGED_EVENT, invalidateMode);
+    window.removeEventListener(API_AUTH_SESSION_INVALIDATED_EVENT, invalidateMode);
+    window.removeEventListener("epantry:public-food-mode-invalidated", invalidateMode);
+    invalidateMode();
+  });
+}
 
 // Explicit food mode is independent of recommendation/marketing consent.
 export function resolveSavedFoodDiet(preferences, defaultDiet) {
@@ -39,33 +64,44 @@ export default function SavedFoodPreferenceGate({ defaultDiet, children }) {
   // Account preferences are available to authenticated accounts on the
   // existing account API; don't skip them based on optional capability flags.
   // Keep the existing Host browsing behavior separate.
-  if (!isAuthenticated || activeMode === "host") return children(defaultDiet, "public");
+  if (!isAuthenticated || activeMode === "host") {
+    if (verifiedMode) invalidateMode();
+    return children(defaultDiet, "public");
+  }
   if (!accountId) return <PreferenceLoading />;
-  // Every actual route entry gets a fresh authoritative GET, even after
-  // changing settings and navigating back to a cached discovery route.
+  // Every route still revalidates. A recently verified mode for this same
+  // account can render immediately instead of blocking all public content.
+  if (verifiedMode && verifiedMode.accountId !== accountId) invalidateMode();
   const scope = JSON.stringify([accountId, location.key, location.pathname, defaultDiet]);
   return (
-    <CustomerFoodPreference key={scope} scope={scope} defaultDiet={defaultDiet}>
+    <CustomerFoodPreference key={scope} scope={scope} accountId={accountId} defaultDiet={defaultDiet}>
       {children}
     </CustomerFoodPreference>
   );
 }
 
-function CustomerFoodPreference({ scope, defaultDiet, children }) {
-  const [result, setResult] = useState(null);
+function CustomerFoodPreference({ scope, accountId, defaultDiet, children }) {
+  const [result, setResult] = useState(() => getVerifiedMode(accountId, defaultDiet));
   const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     let active = true;
     let generation = 0;
     async function refresh(block = false) {
       const request = ++generation;
+      const epoch = modeEpoch;
       if (block) setResult(null);
       try {
         const preferences = await getAccountPreferences();
         const diet = resolveSavedFoodDiet(preferences, defaultDiet);
-        if (active && request === generation) setResult({ diet, failed: false });
+        if (active && request === generation && epoch === modeEpoch) {
+          verifiedMode = { accountId, defaultDiet, diet, expires: Date.now() + 30_000 };
+          setResult({ diet, failed: false });
+        }
       } catch {
-        if (active && request === generation) setResult({ failed: true });
+        if (active && request === generation && epoch === modeEpoch) {
+          invalidateMode();
+          setResult({ failed: true });
+        }
       }
     }
     const onSaved = () => { void refresh(true); };
@@ -74,14 +110,14 @@ function CustomerFoodPreference({ scope, defaultDiet, children }) {
     window.addEventListener(ACCOUNT_FOOD_PREFERENCES_CHANGED_EVENT, onSaved);
     window.addEventListener("pageshow", onPageShow);
     window.addEventListener("focus", onFocus);
-    void refresh(true);
+    void refresh(!getVerifiedMode(accountId, defaultDiet));
     return () => {
       active = false;
       window.removeEventListener(ACCOUNT_FOOD_PREFERENCES_CHANGED_EVENT, onSaved);
       window.removeEventListener("pageshow", onPageShow);
       window.removeEventListener("focus", onFocus);
     };
-  }, [scope, defaultDiet, attempt]);
+  }, [scope, accountId, defaultDiet, attempt]);
   if (!result) return <PreferenceLoading />;
   // Never silently render Veg when a signed-in account's GET failed.
   if (result.failed) return <PreferenceError retry={() => { setResult(null); setAttempt((value) => value + 1); }} />;

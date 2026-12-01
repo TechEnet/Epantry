@@ -1,3 +1,4 @@
+import { getPublicBrowse } from '../../../api/apiClient'
 import { getPublicHostListing, getPublicHostListingBySlug } from '../../host/services/hostUnifiedListing.service'
 import { hostListingIdFromSlug, isHostDetailSlug, hostListingAsRecipe, scaleHostRecipe } from '../../host/services/approvedHostDetail.adapter'
 import { optimizeUploadImage } from '../../../lib/optimizeUploadImage'
@@ -91,7 +92,7 @@ export async function listPublicRecipes(
   params = {},
 ) {
   const response =
-    await apiClient.get(
+    await getPublicBrowse(
       '/recipes',
       {
         params,
@@ -113,7 +114,7 @@ export async function getPublicRecipe(
   }
   if (isHostDetailSlug(slug)) return hostListingAsRecipe((await getPublicHostListingBySlug(slug))?.listing)
   const response =
-    await apiClient.get(
+    await getPublicBrowse(
       `/recipes/${encodeURIComponent(
         slug,
       )}`,
@@ -127,15 +128,15 @@ export async function getPublicRecipe(
 export async function getRecipeDiscovery(slug) {
   const hostId = hostListingIdFromSlug(slug)
   if (hostId) {
-    const response = await apiClient.get(`/public/host-listings/${encodeURIComponent(hostId)}/discovery`)
+    const response = await getPublicBrowse(`/public/host-listings/${encodeURIComponent(hostId)}/discovery`)
     return unwrap(response)?.discovery || null
   }
   if (isHostDetailSlug(slug)) {
     const record = (await getPublicHostListingBySlug(slug))?.listing
-    const response = await apiClient.get(`/public/host-listings/${encodeURIComponent(record.id)}/discovery`)
+    const response = await getPublicBrowse(`/public/host-listings/${encodeURIComponent(record.id)}/discovery`)
     return unwrap(response)?.discovery || null
   }
-  const response = await apiClient.get(`/recipes/${encodeURIComponent(slug)}/discovery`)
+  const response = await getPublicBrowse(`/recipes/${encodeURIComponent(slug)}/discovery`)
   return unwrap(response)
 }
 
@@ -175,7 +176,7 @@ export async function scalePublicRecipe(
     return scaleHostRecipe(hostListingAsRecipe(record), servings)
   }
   const response =
-    await apiClient.get(
+    await getPublicBrowse(
       `/recipes/${encodeURIComponent(
         slug,
       )}/scale`,

@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { publicImageProps } from '../../../lib/publicMediaDelivery'
 import { ArrowRight } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
@@ -137,7 +138,7 @@ function getExplicitLandingBrands(catalogBrands, approvedHostItems) {
   return [...byName.values()]
 }
 
-export default function FeaturedContentSection({ selectedDiet = 'veg', verifiedRecipes = [] }) {
+export default function FeaturedContentSection({ selectedDiet = 'veg', verifiedRecipes = [], nearViewport = true }) {
   const [selectedBrandFilter, setSelectedBrandFilter] = useState('all')
   const { data, isLoading, isError, error } = useLandingFeaturedQuery()
 
@@ -148,7 +149,7 @@ export default function FeaturedContentSection({ selectedDiet = 'veg', verifiedR
   const { data: groceryByDiet, isPending: checkingGroceryDiet } = useQuery({
     queryKey: ['landing', 'featured', 'approved-grocery-dietary',
       (data?.grocery || []).map((item) => item.id || item.slug).join('|')],
-    enabled: Boolean(data) && !isError,
+    enabled: nearViewport && Boolean(data) && !isError,
     staleTime: 5 * 60 * 1000,
     retry: false,
     queryFn: async () => {
@@ -188,8 +189,9 @@ export default function FeaturedContentSection({ selectedDiet = 'veg', verifiedR
   // suggesting verified dietary information or an activated marketplace offer.
   const { data: approvedHostGroceries, isPending: checkingHostGroceries } = useQuery({
     queryKey: ['landing', 'featured', 'approved-host-groceries'],
-    staleTime: 15 * 1000,
-    refetchOnMount: 'always',
+    enabled: nearViewport,
+    staleTime: 30 * 1000,
+    refetchOnMount: true,
     retry: false,
     queryFn: async () => {
       const response = await listPublicHostListings('grocery')
@@ -898,7 +900,7 @@ function FeaturedGroceryScrollStory({ products, emptyMessage }) {
                       {product?.image ? (
                         <img
                           className="ep-landing-grocery-card__image"
-                          src={product.image}
+                          {...publicImageProps(product.image, { widths: [160, 320, 480, 640], sizes: '(max-width: 640px) 46vw, 24vw' })}
                           alt={product?.name || 'Grocery product'}
                           loading="lazy"
                           decoding="async"
@@ -1406,7 +1408,7 @@ function FeaturedDiscoverySection({
                   <Link className="ep-recipe-tile__link" to={path} aria-label={`View ${recipe?.name || 'recipe'}`}>
                     <div className="ep-recipe-tile__image">
                       {recipe?.image ? (
-                        <img src={recipe.image} alt={recipe?.name || 'Recipe'} loading="lazy" decoding="async" />
+                        <img {...publicImageProps(recipe.image, { widths: [320, 480, 720], sizes: '(max-width: 640px) 46vw, 28vw' })} alt={recipe?.name || 'Recipe'} loading="lazy" decoding="async" />
                       ) : (
                         <span className="ep-recipe-tile__fallback">Recipe photo coming soon</span>
                       )}

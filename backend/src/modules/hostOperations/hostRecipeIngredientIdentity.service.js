@@ -47,9 +47,9 @@ function groceryKey(packet) { return ingredientKey(packet.title) }
 const groceryQuery = () => publicHostListingFilter({})
 // Explicitly approved grocery + current published product + active pack. This never
 // creates a listing, a product version, a price, inventory, or an offer.
-async function approvedGroceryRows(now, names = []) {
+async function approvedGroceryRows(now, names = [], relatedPatterns = []) {
   const base = groceryQuery()
-  const patterns = lookupPatterns(names)
+  const patterns = [...lookupPatterns(names), ...relatedPatterns]
   if (patterns.length) base.$and.push({ $or: [
     { publishedTitle: { $in: patterns } }, { 'publishedPacket.title': { $in: patterns } },
     { publishedPacket: null, 'packet.title': { $in: patterns } },
@@ -84,6 +84,43 @@ export async function listGroceryBackedVersionIds(ingredient, now) {
   const equivalent = (title, name) => sameName(title, name)
   return [...new Set(groceries.filter(row => names.some(name => equivalent(row.packet.title, name)))
     .map(row => String(row.version._id)))]
+}
+
+// Suggestions are intentionally not ingredient identities. No database writes,
+// inferred dietary equivalence, or automatic substitution are permitted here.
+const discoveryQualifiers = new Set(['and','with','of','the','fresh','raw','frozen','organic','premium','boneless','skinless','whole','sliced','chopped','diced','ground','dried','packed','pack','packaged','low','full','fat','free','cream','toned','double','skimmed','skim','unsweetened','sweetened','plain','natural','powdered','powder','pasteurized','pasteurised','uht'])
+const genericFamilyWords = new Set(['oil','sauce','food','mix','drink','powder','pepper','seed','seeds','flour','rice','wine','water','salt'])
+function discoveryTokens(value) {
+  return ingredientKey(value).split(' ').filter(word => word.length > 1 && !discoveryQualifiers.has(word) && !/^\d+$/.test(word))
+}
+export function isRelatedGroceryName(title, name) {
+  if (sameName(title, name)) return true
+  const left = discoveryTokens(name), right = discoveryTokens(title)
+  if (!left.length || !right.length) return false
+  const a = new Set(left), b = new Set(right)
+  // A full name contained in the other, with complete words, supports variants.
+  if ([...a].every(word => b.has(word)) || [...b].every(word => a.has(word))) return true
+  // A shared leading ingredient family can suggest another cut/variety. Generic
+  // commodity descriptors alone (oil, sauce, pepper, etc.) are not sufficient.
+  const anchor = left[0]
+  return anchor.length >= 3 && !genericFamilyWords.has(anchor) && b.has(anchor)
+}
+export async function listRelatedGroceryVersionIds(ingredient, now) {
+  const names = labels(ingredient).filter(Boolean)
+  if (!names.length) return []
+  const words = [...new Set(names.flatMap(discoveryTokens))]
+  const patterns = words.map(word => new RegExp(`(?:^|[^a-z0-9])${esc(word)}(?:[^a-z0-9]|$)`, 'i'))
+  const groceries = await approvedGroceryRows(now, names.flatMap(lookupNames), patterns)
+  const exact = groceries.filter(row => names.some(name => sameName(row.packet.title, name)))
+  const category = row => ingredientKey(row.packet.grocerySubcategory || '').replace(/\band\b/g, '').replace(/\s+/g, ' ').trim()
+  const categories = new Set(exact.map(category).filter(Boolean))
+  return [...new Set(groceries.filter(row => {
+    if (names.some(name => sameName(row.packet.title, name))) return false
+    // Where an approved exact listing supplies a category, don't suggest unrelated
+    // composite groceries (e.g. milk chocolate for milk) in another category.
+    if (categories.size && category(row) && !categories.has(category(row))) return false
+    return names.some(name => isRelatedGroceryName(row.packet.title, name))
+  }).map(row => String(row.version._id)))]
 }
 
 // Only identical normalized grocery titles, ignoring a trailing pack size.

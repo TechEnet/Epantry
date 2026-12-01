@@ -109,6 +109,24 @@ function saveFloatingMarketplaceCart({
   }
 }
 
+function syncEditedCheckoutCart(previousCartId, result) {
+  const nextCartId = String(result?.cart?.id || '')
+  if (!nextCartId || nextCartId === String(previousCartId || '')) return false
+  try {
+    const saved = JSON.parse(window.sessionStorage.getItem(RECIPE_CHECKOUT_CART_KEY) || 'null')
+    if (String(saved?.cartId || '') === String(previousCartId)) {
+      if (result?.items?.length) {
+        window.sessionStorage.setItem(RECIPE_CHECKOUT_CART_KEY, JSON.stringify({ ...saved, cartId: nextCartId }))
+      } else {
+        window.sessionStorage.removeItem(RECIPE_CHECKOUT_CART_KEY)
+      }
+    }
+  } catch {
+    // Session persistence is best-effort; the backend basket is authoritative.
+  }
+  return true
+}
+
 function readFloatingMarketplaceCart() {
   try {
     const raw = window.sessionStorage.getItem(
@@ -324,7 +342,7 @@ function recipePackGroups(quoteData) {
     const exact = candidates.find(candidate => candidate.packCount === 1 &&
       Math.abs(candidate.packQuantityInRequirementUnit - candidate.requirementQuantity) < 0.0000005)
     const suggested = exact || candidates[0]
-    return { id, candidates, exact, suggested }
+    return { id, candidates, exact, suggested, allowChoice: candidates.length > 1 }
   }).filter(group => group.suggested)
 }
 
@@ -386,6 +404,7 @@ function RecipePackPicker({ groups, pincode, onFinish }) {
                   const active = choice.productMatchId === candidate.id
                   return <div key={candidate.id} style={{border:active?'2px solid #C56C42':'1px solid #D7DDCF', background:active?'#C56C421A':'#F7F6F2',borderRadius:9,padding:12}}>
                     <label style={{display:'flex',alignItems:'center',gap:10,cursor:'pointer',color:'#202421'}}><input type="radio" name={`recipe-pack-${group.id}`} checked={active} onChange={() => change(group.id,candidate,candidate.packCount)} style={{accentColor:'#173F35'}}/><div style={{flex:1,minWidth:0}}><strong style={{fontSize:17,color:'#202421'}}>{candidate.packQuantity} {candidate.packUnit} pack</strong><p style={{fontSize:14,color:'#173F35',overflowWrap:'anywhere'}}>{candidate.productDisplayName ? `${candidate.productDisplayName} · ` : ''}{candidate.sellerName} · {candidate.maximumPackCount} max orderable</p></div><strong style={{color:'#173F35',whiteSpace:'nowrap'}}>{formatMoney(candidate.unitPrice.amountMinor,candidate.unitPrice.currency)} / pack</strong></label>
+                    {!active && <p style={{paddingLeft:24,marginTop:6,fontSize:13,color:'#173F35'}}>{candidate.packCount} packs for recipe · {formatMoney(candidate.packCount*candidate.unitPrice.amountMinor,candidate.unitPrice.currency)}</p>}
                     {active && <div style={{display:'flex',alignItems:'center',justifyContent:'space-between',gap:10,flexWrap:'wrap',marginTop:12,paddingLeft:24}}><div style={{display:'flex',alignItems:'center',gap:12}}><button type="button" aria-label="Decrease pack quantity" disabled={choice.packCount <= 1} onClick={() => change(group.id,candidate,choice.packCount-1)} style={{border:'1px solid #D7DDCF',background:'#F7F6F2',color:'#173F35',width:38,height:38,borderRadius:8,opacity:choice.packCount <= 1 ? 0.45 : 1}}><Minus size={16} style={{margin:'auto'}}/></button><output style={{fontWeight:700,minWidth:24,textAlign:'center'}}>{choice.packCount}</output><button type="button" aria-label="Increase pack quantity" disabled={choice.packCount >= candidate.maximumPackCount} onClick={() => change(group.id,candidate,choice.packCount+1)} style={{border:'1px solid #D7DDCF',background:'#F7F6F2',color:'#173F35',width:38,height:38,borderRadius:8,opacity:choice.packCount >= candidate.maximumPackCount ? 0.45 : 1}}><Plus size={16} style={{margin:'auto'}}/></button></div><strong style={{color:'#202421'}}>{formatMoney(choice.packCount*candidate.unitPrice.amountMinor,candidate.unitPrice.currency)}</strong></div>}
                   </div>
                 })}</div>}
@@ -489,6 +508,7 @@ export default function MarketplaceCartPage() {
     setUpdatingGroceryItemId,
   ] = useState('')
   const [basketProductImages, setBasketProductImages] = useState({})
+  const [editedCheckoutNotice, setEditedCheckoutNotice] = useState(false)
 
   const currentLocation = useLocationStore((state) => state.currentLocation)
   const detectedPincode = /^\d{6}$/.test(String(currentLocation?.postcode || '').trim())
@@ -671,7 +691,9 @@ export default function MarketplaceCartPage() {
     if (!isRecipeCart) return undefined
 
     let alive = true
+    let refreshSequence = 0
     const refreshGrocery = async () => {
+      const sequence = ++refreshSequence
       const snapshot = readFloatingMarketplaceCart()
       if (!alive) return
       setGrocerySnapshot(snapshot)
@@ -685,16 +707,26 @@ export default function MarketplaceCartPage() {
       setGroceryLoading(true)
       try {
         const response = await getMarketplaceCart(snapshot.cartId)
-        if (alive) setGroceryCartData(response)
+        if (!alive || sequence !== refreshSequence || String(readFloatingMarketplaceCart()?.cartId || '') !== String(snapshot.cartId)) return
+        if (['converted', 'abandoned'].includes(response?.cart?.status)) {
+          // Paid/historic carts are not active shopping baskets. Only clear
+          // the matching companion, never another cart or the recipe draft.
+          window.sessionStorage.removeItem(FLOATING_MARKETPLACE_CART_KEY)
+          setGrocerySnapshot(null)
+          setGroceryCartData(null)
+          notifyFloatingCartUpdated()
+          return
+        }
+        setGroceryCartData(response)
       } catch (loadError) {
-        if (alive) {
+        if (alive && sequence === refreshSequence) {
           setGroceryError(getCommerceErrorMessage(
             loadError,
             'Grocery Cart could not be refreshed. Your saved items are still shown.',
           ))
         }
       } finally {
-        if (alive) setGroceryLoading(false)
+        if (alive && sequence === refreshSequence) setGroceryLoading(false)
       }
     }
 
@@ -976,6 +1008,7 @@ export default function MarketplaceCartPage() {
         itemId,
         operation: 'remove',
       })
+      if (syncEditedCheckoutCart(groceryCartId, result)) setEditedCheckoutNotice(true)
       const items = mapDirectCartItems(result)
       setGroceryCartData(result)
       if (items.length) {
@@ -1011,6 +1044,7 @@ export default function MarketplaceCartPage() {
         operation: 'set_quantity',
         quantity: nextQuantity,
       })
+      if (syncEditedCheckoutCart(groceryCartId, result)) setEditedCheckoutNotice(true)
       setGroceryCartData(result)
       const items = mapDirectCartItems(result)
       if (items.length) {
@@ -1370,7 +1404,7 @@ export default function MarketplaceCartPage() {
             else { group.savedChanged = true; group.exact = null }
           }
           let packSelections = groups.map(group => ({ productMatchId: group.suggested.id, packCount: group.initialCount ?? group.suggested.packCount }))
-          if (groups.some(group => group.savedChanged || (!group.savedValid && !group.exact))) {
+          if (groups.some(group => group.savedChanged || group.candidates.length > 1 || (!group.savedValid && !group.exact))) {
             packSelections = await new Promise(resolve => {
               packPickerResolve.current = resolve
               setPackPicker({ groups, pincode: normalizedPincode })
@@ -1585,7 +1619,7 @@ export default function MarketplaceCartPage() {
       recipePinCoverage.status === 'unavailable'
     )
     const hasAnyItems = hasRecipe || hasGroceries
-    const canEditGrocery = !groceryLoading && !groceryError && groceryCartData?.cart?.sourceType === 'direct_product'
+    const canEditGrocery = !groceryLoading && !groceryError && groceryCartData?.cart?.sourceType === 'direct_product' && ['draft', 'checkout_pending'].includes(groceryCartData?.cart?.status)
 
     return (
       <main className="ep-unified-basket ep-cart-v2">
@@ -1729,6 +1763,9 @@ export default function MarketplaceCartPage() {
           {error && (
             <div role="alert" className="ep-cart-alert"><AlertTriangle size={18} aria-hidden="true"/><span>{error}</span></div>
           )}
+          {editedCheckoutNotice && (
+            <div role="status" className="ep-cart-alert"><AlertTriangle size={18} aria-hidden="true"/><span>Basket updated. Your previous checkout remains separate; do not pay it if you intend to use this basket.</span></div>
+          )}
           {recipeCoverageIssue && (
             <div className="ep-cart-alert" role="alert">
               <AlertTriangle size={19} aria-hidden="true"/>
@@ -1864,7 +1901,7 @@ export default function MarketplaceCartPage() {
                     </p>}
                   </div>
                 )}
-                <button type="button" className="ep-cart-checkout" onClick={() => hasRecipe ? handlePlaceRecipeOrder() : navigate(`/checkout/${groceryCartId}`)} disabled={hasRecipe ? (placingRecipeOrder || recipeDeliveryBusy) : !canReviewGroceries}>
+                <button type="button" className="ep-cart-checkout" onClick={() => hasRecipe ? handlePlaceRecipeOrder() : navigate(`/checkout/${groceryCartId}`)} disabled={Boolean(updatingGroceryItemId) || (hasRecipe ? (placingRecipeOrder || recipeDeliveryBusy || (hasGroceries && !canReviewGroceries)) : !canReviewGroceries)}>
                   {placingRecipeOrder ? 'Checking availability…' : hasRecipe ? 'Review delivery & checkout' : 'Continue to checkout'}
                   <ArrowRight size={18} aria-hidden="true"/>
                 </button>
@@ -1915,6 +1952,8 @@ export default function MarketplaceCartPage() {
               }),
         })
 
+      const changedCart = syncEditedCheckoutCart(cartId, result)
+      if (changedCart) setEditedCheckoutNotice(true)
       setData(
         result,
       )
@@ -1985,6 +2024,9 @@ export default function MarketplaceCartPage() {
           },
         ),
       )
+      if (changedCart) {
+        navigate(nextItems.length ? `/cart/${result.cart.id}` : '/cart/recipe', { replace: true })
+      }
     } catch (
       mutationError
     ) {
@@ -2020,6 +2062,8 @@ export default function MarketplaceCartPage() {
   const isDirectProductCart =
     cart.sourceType ===
     'direct_product'
+
+  const directCartEditable = isDirectProductCart && ['draft', 'checkout_pending'].includes(cart.status)
 
   const isRestaurantRecipeCart =
     cart.sourceType ===
@@ -2438,6 +2482,7 @@ export default function MarketplaceCartPage() {
           </div>
         )}
 
+        {editedCheckoutNotice && <p role="status" className="mt-4 text-sm text-stone-700">Basket updated. Your previous checkout remains separate; do not pay it if you intend to use this basket.</p>}
         <div className="mt-6 grid gap-6 lg:grid-cols-[minmax(0,1fr)_360px] lg:items-start xl:grid-cols-[minmax(0,1fr)_390px]">
           <section className="ep-cart-rise space-y-4 [animation-delay:140ms]">
             <div className="flex items-end justify-between gap-3 px-1">
@@ -2556,17 +2601,6 @@ export default function MarketplaceCartPage() {
                         (
                           item,
                         ) => {
-                          const itemId =
-                            String(
-                              item.id ||
-                                item.packId ||
-                                '',
-                            )
-
-                          const itemUpdating =
-                            updatingCartItemId ===
-                            itemId
-
                           const quantity =
                             Number(
                               item.packCount ||
@@ -2615,7 +2649,7 @@ export default function MarketplaceCartPage() {
                                         disabled={
                                           quantity <=
                                             1 ||
-                                          itemUpdating
+                                          Boolean(updatingCartItemId) || !directCartEditable
                                         }
                                         className="focus-ring grid h-full w-9 place-items-center text-stone-600 transition hover:bg-emerald-50 hover:text-emerald-800 disabled:cursor-not-allowed disabled:opacity-30"
                                         aria-label={`Decrease ${item.displayName || 'item'} quantity`}
@@ -2642,7 +2676,7 @@ export default function MarketplaceCartPage() {
                                           )
                                         }
                                         disabled={
-                                          itemUpdating
+                                          Boolean(updatingCartItemId) || !directCartEditable
                                         }
                                         className="focus-ring grid h-full w-9 place-items-center text-stone-600 transition hover:bg-emerald-50 hover:text-emerald-800 disabled:cursor-not-allowed disabled:opacity-30"
                                         aria-label={`Increase ${item.displayName || 'item'} quantity`}
@@ -2664,7 +2698,7 @@ export default function MarketplaceCartPage() {
                                         )
                                       }
                                       disabled={
-                                        itemUpdating
+                                        Boolean(updatingCartItemId) || !directCartEditable
                                       }
                                       className="focus-ring inline-flex h-9 items-center gap-1.5 rounded-xl border border-rose-200 bg-rose-50 px-3 text-[11px] font-black text-rose-700 transition hover:bg-rose-100 disabled:cursor-not-allowed disabled:opacity-40"
                                     >

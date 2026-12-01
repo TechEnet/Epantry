@@ -1,7 +1,7 @@
 import mongoose from 'mongoose'
 import { HostUnifiedListingPacket } from '../hostOperations/hostUnifiedListing.models.js'
 import { publicHostListingFilter, publishedHostRecord } from '../hostOperations/hostUnifiedListing.public.js'
-import { ingredientKey, listGroceryBackedVersionIds } from '../hostOperations/hostRecipeIngredientIdentity.service.js'
+import { ingredientKey, listGroceryBackedVersionIds, listRelatedGroceryVersionIds } from '../hostOperations/hostRecipeIngredientIdentity.service.js'
 import { buildPublicProductSlug, getPublicProductBySlug } from '../catalog/catalog.public.service.js'
 import { InventoryReservation } from './commerce.transaction.models.js'
 
@@ -239,6 +239,7 @@ function detectProductMatchMethod({
 async function findConservativeProductVersions({
   canonicalIngredientId,
   now,
+  includeRelated = false,
 }) {
   const ingredient =
     await CanonicalIngredient
@@ -310,12 +311,15 @@ async function findConservativeProductVersions({
 
   const groceryBacked = Boolean(ingredient.attributes?.approvedGroceryIdentity)
   const approvedVersionIds = await listGroceryBackedVersionIds(ingredient, now)
-  if (groceryBacked && !approvedVersionIds.length) return []
+  const relatedVersionIds = includeRelated ? await listRelatedGroceryVersionIds(ingredient, now) : []
+  const discoveredVersionIds = [...new Set([...approvedVersionIds, ...relatedVersionIds])]
+  if (groceryBacked && !discoveredVersionIds.length) return []
   const approvedVersionSet = new Set(approvedVersionIds.map(String))
+  const relatedVersionSet = new Set(relatedVersionIds.map(String))
 
-  const identityFilter = groceryBacked ? { _id: { $in: approvedVersionIds } } : {
+  const identityFilter = groceryBacked ? { _id: { $in: discoveredVersionIds } } : {
     $or: [
-      ...(approvedVersionIds.length ? [{ _id: { $in: approvedVersionIds } }] : []),
+      ...(discoveredVersionIds.length ? [{ _id: { $in: discoveredVersionIds } }] : []),
       ...nameRegexes.map(
         (nameRegex) => ({
           displayName: {
@@ -346,7 +350,7 @@ async function findConservativeProductVersions({
         version: -1,
         _id: 1,
       })
-      .limit(60)
+      .limit(includeRelated ? 0 : 60)
       .select({
         packId: 1,
         displayName: 1,
@@ -365,11 +369,9 @@ async function findConservativeProductVersions({
           version,
 
           matchMethod:
-            approvedVersionSet.has(String(version._id)) ? 'canonical_name_token' : detectProductMatchMethod({
-              version,
-              canonicalIngredientId,
-              nameRegexes,
-            }),
+            approvedVersionSet.has(String(version._id)) ? 'canonical_name_token'
+              : relatedVersionSet.has(String(version._id)) ? 'related_discovery'
+              : detectProductMatchMethod({ version, canonicalIngredientId, nameRegexes }),
         }),
       )
       .filter(
@@ -764,8 +766,8 @@ export async function listRecipeIngredientPacks({ canonicalIngredientIds, pincod
   async function loadOne(canonicalIngredientId) {
     const rows = []
     const seen = new Set()
-    const versions = await findConservativeProductVersions({ canonicalIngredientId, now })
-    for (const { version } of versions) {
+    const versions = await findConservativeProductVersions({ canonicalIngredientId, now, includeRelated: true })
+    for (const { version, matchMethod } of versions) {
       const packId = stringifyId(version.packId)
       const packQuantity = Number(version.netQuantity?.value)
       const packUnit = version.netQuantity?.unit
@@ -812,6 +814,7 @@ export async function listRecipeIngredientPacks({ canonicalIngredientIds, pincod
         }
         seen.add(String(offer.id))
         rows.push({ offerId: String(offer.id), packId, productVersionId: stringifyId(version._id),
+          relatedOnly: matchMethod === 'related_discovery',
           productDisplayName: version.displayName || '', sellerName: offer.seller?.name || 'Marketplace Host',
           imageUrl: photos.get(String(offer.merchantSku || '')) || catalogPhoto,
           packQuantity, packUnit, minimumPackCount, maximumPackCount,
@@ -819,7 +822,7 @@ export async function listRecipeIngredientPacks({ canonicalIngredientIds, pincod
           unitPrice: { amountMinor, currency } })
       }
     }
-    packsByIngredient[canonicalIngredientId] = rows.sort((a,b) => a.packUnit.localeCompare(b.packUnit) || a.packQuantity-b.packQuantity || a.unitPrice.amountMinor-b.unitPrice.amountMinor)
+    packsByIngredient[canonicalIngredientId] = rows.sort((a,b) => Number(a.relatedOnly)-Number(b.relatedOnly) || a.packUnit.localeCompare(b.packUnit) || a.packQuantity-b.packQuantity || a.unitPrice.amountMinor-b.unitPrice.amountMinor)
   }
   // Avoid serial database round trips for an entire recipe. Keep concurrency bounded.
   for (let i = 0; i < ids.length; i += 4) {

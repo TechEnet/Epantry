@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { memo, useEffect, useMemo, useRef, useState } from 'react'
+import { useQuery } from '@tanstack/react-query'
 import { publicImageProps } from '../../../lib/publicMediaDelivery'
 import { Link, useSearchParams } from 'react-router-dom'
 import {
@@ -60,7 +61,8 @@ function priceValue(value) {
   const number = Number(value)
   return Number.isFinite(number) && number >= 0 ? number : null
 }
-function money(value) { return new Intl.NumberFormat('en-IN',{style:'currency',currency:'INR',maximumFractionDigits:2,minimumFractionDigits:0}).format(value) }
+const currencyFormatter = new Intl.NumberFormat('en-IN',{style:'currency',currency:'INR',maximumFractionDigits:2,minimumFractionDigits:0})
+function money(value) { return currencyFormatter.format(value) }
 function quantityLabel(value, unit) {
   return value != null && text(value) !== '' && Number(value) > 0 && text(unit) ? `${value} ${unit}` : ''
 }
@@ -113,7 +115,7 @@ function DietaryMark({diet}) {
   const colour = diet === 'veg' ? '#16803D' : '#8B3F27'
   return <span className="egc-diet-mark" title={diet === 'veg' ? 'Vegetarian' : 'Non-vegetarian'}><svg viewBox="0 0 24 24" width="21" height="21" role="img" aria-label={diet === 'veg' ? 'Vegetarian' : 'Non-vegetarian'}><rect x="2" y="2" width="20" height="20" fill="white" stroke={colour} strokeWidth="1.8"/>{diet === 'veg' ? <circle cx="12" cy="12" r="6" fill={colour}/> : <path d="M12 5 L19 18 H5 Z" fill={colour}/>}</svg></span>
 }
-function GroceryTile({product,diet}) {
+const GroceryTile = memo(function GroceryTile({product,diet}) {
   const discount = product.price !== null && product.listPrice !== null && product.listPrice > product.price
   return <Link to={product.path} aria-label={`View ${product.title}`} className="ep-grocery-tile egc-tile focus-ring group">
     <div className="egc-photo">
@@ -129,7 +131,7 @@ function GroceryTile({product,diet}) {
       </div>
     </div>
   </Link>
-}
+})
 
 // Native select retains keyboard access and mobile system picker behaviour.
 function AdaptiveSelect({ label, value, options, onChange, disabled = false, emptyLabel = label }) {
@@ -142,6 +144,24 @@ function AdaptiveSelect({ label, value, options, onChange, disabled = false, emp
   </div>
 }
 
+const EMPTY_GROCERY_ROWS = Object.freeze([])
+async function loadGroceryCollection({ signal }) {
+  const fetchPage = async page => {
+    const response = await apiClient.get('/public/grocery-collection', {params:{page,limit:INITIAL_BATCH},signal})
+    const data = response?.data?.data ?? response?.data
+    if (!Array.isArray(data?.listings) || !Array.isArray(data?.products) || !Number.isSafeInteger(data?.pages) || data.pages < 0) throw new Error('Unable to load groceries.')
+    return data
+  }
+  const first = await fetchPage(1)
+  const listings = [...first.listings], products = [...first.products]
+  // Preserve deterministic page order and avoid a serial network waterfall.
+  for (let page = 2; page <= first.pages; page += 3) {
+    const batch = await Promise.all(Array.from({length: Math.min(3, first.pages-page+1)}, (_, i) => fetchPage(page+i)))
+    for (const data of batch) { listings.push(...data.listings); products.push(...data.products) }
+  }
+  return mergeGroceries(listings, products)
+}
+
 export default function GroceryPage() {
   const [searchParams] = useSearchParams()
   const initialQuery = searchParams.get('q') || ''
@@ -150,41 +170,25 @@ export default function GroceryPage() {
   const [categorySlug,setCategorySlug] = useState(CATEGORY_ALIASES[initialCategory] || initialCategory)
   const [brandSlug,setBrandSlug] = useState(searchParams.get('brand') || '')
   const [dietFilter,setDietFilter] = useState('')
-  const [rows,setRows] = useState([])
   const [dietResults,setDietResults] = useState({})
-  const [loading,setLoading] = useState(true)
   const [dietLoading,setDietLoading] = useState(false)
-  const [error,setError] = useState('')
-  const [reload,setReload] = useState(0)
-  useEffect(() => {
-    let active = true
-    const controller = new AbortController()
-    async function load() {
-      setLoading(true); setError(''); setDietResults({})
-      const listings = [], products = []
-      try {
-        let page = 1, pages = 1
-        do {
-          const response = await apiClient.get('/public/grocery-collection', {params:{page,limit:INITIAL_BATCH},signal:controller.signal})
-          if (!active) return
-          const data = response?.data?.data ?? response?.data
-          if (!Array.isArray(data?.listings) || !Array.isArray(data?.products) || !Number.isSafeInteger(data?.pages)) throw new Error('Unable to load groceries.')
-          listings.push(...data.listings); products.push(...data.products)
-          pages = data.pages; page += 1
-        } while (page <= pages)
-        if (!active) return
-        setRows(mergeGroceries(listings,products)); setLoading(false)
-      } catch (cause) {
-        if (active) { setRows([]); setError(cause?.response?.data?.message || 'Unable to load groceries. Please try again.'); setLoading(false) }
-      }
-    }
-    load()
-    return () => { active = false; controller.abort() }
-  },[reload])
+  const collection = useQuery({
+    queryKey: ['public', 'grocery-collection', INITIAL_BATCH],
+    queryFn: loadGroceryCollection,
+    // Short-lived public browse cache only. Checkout still verifies live prices/stock.
+    staleTime: 30000,
+    gcTime: 5 * 60 * 1000,
+    retry: false,
+    refetchOnWindowFocus: false,
+  })
+  const rows = collection.data || EMPTY_GROCERY_ROWS
+  const loading = collection.isPending && !collection.isError
+  const error = collection.isError ? (collection.error?.response?.data?.message || 'Unable to load groceries. Please try again.') : ''
   // Resolve missing canonical dietary evidence via the existing public service, in small batches.
   useEffect(() => {
     if (loading || error) return undefined
     let active = true
+    setDietResults({})
     const ids = [...new Set(rows.filter(row => !row.diet && row.versionId && row.key.startsWith('catalog:')).map(row => row.versionId))]
     async function resolve() {
       setDietLoading(ids.length > 0)
@@ -296,14 +300,14 @@ export default function GroceryPage() {
 
   useEffect(() => {
     const query = search.trim().toLowerCase()
-    if (loading || error || query.length < 2 || products.length || categorySlug || brandSlug || dietFilter) {
+    if (loading || collection.isFetching || error || query.length < 2 || products.length || categorySlug || brandSlug || dietFilter) {
       if (products.length || !query) unavailableSearchRef.current = ''
       return
     }
     if (unavailableSearchRef.current === query) return
     unavailableSearchRef.current = query
     openAvailabilityNotifyModal({ query, displayName: search.trim(), source: 'search' })
-  }, [loading, error, search, products.length, categorySlug, brandSlug, dietFilter])
+  }, [loading, collection.isFetching, error, search, products.length, categorySlug, brandSlug, dietFilter])
 
   function scrollToCollection() {
     collectionRef.current?.scrollIntoView({
@@ -475,7 +479,7 @@ export default function GroceryPage() {
               {(search || categorySlug || brandSlug || dietFilter) && <button type="button" onClick={clearEverything} className="egc-reset focus-ring" aria-label="Reset filters"><RotateCcw size={14} aria-hidden="true"/>Reset</button>}
             </div>
             <div className="egc-results">
-              {error ? <div role="alert" className="egc-empty"><CircleAlert size={18} className="mr-2 inline"/>{error}<button type="button" onClick={()=>setReload(value=>value+1)} className="ml-3 font-semibold text-[#173F35] underline">Retry</button></div> : loading ? (
+              {error ? <div role="alert" className="egc-empty"><CircleAlert size={18} className="mr-2 inline"/>{error}<button type="button" onClick={()=>void collection.refetch()} className="ml-3 font-semibold text-[#173F35] underline">Retry</button></div> : loading ? (
                 <div className="egc-grid" role="status" aria-label="Loading groceries">{Array.from({length:8},(_,index)=><div key={index} className="egc-skeleton"/>)}</div>
               ) : <>
                 {dietFilter && dietLoading && <p role="status" className="mb-3 text-sm text-[#173F35]">Checking dietary information…</p>}

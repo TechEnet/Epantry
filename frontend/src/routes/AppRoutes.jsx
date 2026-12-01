@@ -49,14 +49,10 @@ import {
   updateDirectMarketplaceCartItem,
 } from '../features/commerce/services/commerce.service'
 
-import HospitalityShell from '../features/hospitality/components/HospitalityShell'
-import HostShell from '../features/host/components/HostShell'
 import {
   isHostPathAllowed,
   normalizeHostWorkspaceType,
 } from '../features/host/hostWorkspace.config'
-import CustomerShell from '../features/customer/components/CustomerShell'
-import AdminShell from '../features/admin/components/AdminShell'
 import RouteLoading from '../features/system/components/RouteLoading'
 import AvailabilityNotifyModal from '../features/notifications/components/AvailabilityNotifyModal'
 
@@ -1148,24 +1144,37 @@ const APPLICATION_ACCESS_TYPES =
       'super_admin',
   })
 
-const LandingPage = lazy(() => import('../features/landing/pages/LandingPage'))
+const HospitalityShell = lazy(() => import('../features/hospitality/components/HospitalityShell'))
+const HostShell = lazy(() => import('../features/host/components/HostShell'))
+const CustomerShell = lazy(() => import('../features/customer/components/CustomerShell'))
+const AdminShell = lazy(() => import('../features/admin/components/AdminShell'))
+const loadLandingPage = () => import('../features/landing/pages/LandingPage')
+const LandingPage = lazy(loadLandingPage)
 const PromotionDetailPage = lazy(() => import('../features/retailMedia/pages/PromotionDetailPage'))
 const AboutPage = lazy(() => import('../features/about/pages/AboutPage'))
 const ReportListingPage = lazy(() => import('../features/dsa/pages/ReportListingPage'))
 const HostDsaNoticesPage = lazy(() => import('../features/dsa/pages/HostDsaNoticesPage'))
 const PrivacyPolicyPage = lazy(() => import('../features/legal/pages/PrivacyPolicyPage'))
 const TermsPage = lazy(() => import('../features/legal/pages/TermsPage'))
-const GroceryPage = lazy(() => import('../features/grocery/pages/GroceryPage'))
-const CategoryPage = lazy(() => import('../features/grocery/pages/CategoryPage'))
-const ProductDetailPage = lazy(() => import('../features/grocery/pages/ProductDetailPage'))
-const ProductSearchResultsPage = lazy(() => import('../features/grocery/pages/ProductSearchResultsPage'))
+const loadGroceryPage = () => import('../features/grocery/pages/GroceryPage')
+const GroceryPage = lazy(loadGroceryPage)
+const loadCategoryPage = () => import('../features/grocery/pages/CategoryPage')
+const CategoryPage = lazy(loadCategoryPage)
+const loadProductDetailPage = () => import('../features/grocery/pages/ProductDetailPage')
+const ProductDetailPage = lazy(loadProductDetailPage)
+const loadProductSearchResultsPage = () => import('../features/grocery/pages/ProductSearchResultsPage')
+const ProductSearchResultsPage = lazy(loadProductSearchResultsPage)
 const ProductFoodIntelligenceBridge = lazy(() => import('../features/foodIntelligence/components/ProductFoodIntelligenceBridge'))
-const BrandsPage = lazy(() => import('../features/brands/pages/BrandsPage'))
-const BrandDetailPage = lazy(() => import('../features/brands/pages/BrandDetailPage'))
+const loadBrandsPage = () => import('../features/brands/pages/BrandsPage')
+const BrandsPage = lazy(loadBrandsPage)
+const loadBrandDetailPage = () => import('../features/brands/pages/BrandDetailPage')
+const BrandDetailPage = lazy(loadBrandDetailPage)
 const BrandProductHistoryPage = lazy(() => import('../features/brands/pages/BrandProductHistoryPage'))
-const RecipesPage = lazy(() => import('../features/recipes/pages/RecipesPage'))
+const loadRecipesPage = () => import('../features/recipes/pages/RecipesPage')
+const RecipesPage = lazy(loadRecipesPage)
 const BeveragesPage = lazy(() => import('../features/beverages/pages/BeveragesPage'))
-const RecipeDetailPage = lazy(() => import('../features/recipes/pages/RecipeDetailPage'))
+const loadRecipeDetailPage = () => import('../features/recipes/pages/RecipeDetailPage')
+const RecipeDetailPage = lazy(loadRecipeDetailPage)
 const IngredientKnowledgePage = lazy(() => import('../features/ingredients/pages/IngredientKnowledgePage'))
 const RecipeHistoryPage = lazy(() => import('../features/recipes/pages/RecipeHistoryPage'))
 const WhatShouldWeCookPage = lazy(() => import('../features/recipes/pages/WhatShouldWeCookPage'))
@@ -2418,7 +2427,50 @@ function CanonicalRecipeDetailExtras() {
   return <><RecipeFoodIntelligenceBridge /><RecipePantryBridge /><RecipeOutcomePlanBridge /></>
 }
 
+// Warm only public route code on navigation intent. Do not fetch API data,
+// private route modules, or prefetch on constrained connections.
+function publicRouteLoaders(pathname) {
+  const path = pathname.replace(/\/+$/, '') || '/'
+  if (path === '/') return [loadLandingPage]
+  if (path === '/grocery') return [loadGroceryPage]
+  if (path === '/grocery/search-results') return [loadProductSearchResultsPage]
+  if (/^\/grocery\/category\/[^/]+$/.test(path)) return [loadCategoryPage]
+  if (/^\/grocery\/product\/[^/]+$/.test(path)) return [loadProductDetailPage]
+  if (path === '/brands') return [loadBrandsPage]
+  if (/^\/brands\/[^/]+$/.test(path)) return [loadBrandDetailPage]
+  if (path === '/recipes') return [loadRecipesPage]
+  if (/^\/recipes\/[^/]+$/.test(path) && path !== '/recipes/what-should-we-cook') return [loadRecipeDetailPage]
+  return []
+}
+const warmedPublicRoutes = new Set()
+function usePublicRouteWarmup() {
+  useEffect(() => {
+    function warm(event) {
+      const connection = navigator.connection
+      if (navigator.onLine === false || connection?.saveData || /^(slow-2g|2g|3g)$/.test(connection?.effectiveType || '')) return
+      if (event.type === 'pointerover' && event.pointerType && event.pointerType !== 'mouse') return
+      const link = event.target?.closest?.('a[href]')
+      if (!link || link.hasAttribute('download') || (link.target && link.target !== '_self')) return
+      let url
+      try { url = new URL(link.href, window.location.href) } catch { return }
+      if (url.origin !== window.location.origin || url.pathname === window.location.pathname) return
+      for (const load of publicRouteLoaders(url.pathname)) {
+        if (warmedPublicRoutes.has(load)) continue
+        warmedPublicRoutes.add(load)
+        void load().catch(() => warmedPublicRoutes.delete(load))
+      }
+    }
+    document.addEventListener('pointerover', warm, { passive: true })
+    document.addEventListener('focusin', warm)
+    return () => {
+      document.removeEventListener('pointerover', warm)
+      document.removeEventListener('focusin', warm)
+    }
+  }, [])
+}
+
 export default function AppRoutes() {
+  usePublicRouteWarmup()
   const navigate =
     useNavigate()
 

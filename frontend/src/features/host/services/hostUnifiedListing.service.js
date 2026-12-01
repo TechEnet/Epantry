@@ -1,3 +1,4 @@
+import { getPublicBrowse } from '../../../api/apiClient'
 import { optimizeUploadImage } from '../../../lib/optimizeUploadImage'
 import { apiClient } from '../../../api/apiClient'
 
@@ -127,13 +128,13 @@ export async function publishAdminHostListingCatalog(id, { npiDraftId, reason })
   return write('post', `/admin/host-listing-packets/${encodeURIComponent(id)}/publish-catalog`, { npiDraftId, reason })
 }
 export async function listPublicHostListings(category = '') {
-  return unwrap(await apiClient.get('/public/host-listings', { params: category ? { category } : {} }))
+  return unwrap(await getPublicBrowse('/public/host-listings', { params: category ? { category } : {} }))
 }
 export async function getPublicHostListingBySlug(slug) {
-  return unwrap(await apiClient.get(`/public/host-listings/by-slug/${encodeURIComponent(slug)}`))
+  return unwrap(await getPublicBrowse(`/public/host-listings/by-slug/${encodeURIComponent(slug)}`))
 }
 export async function getPublicHostListing(id) {
-  return unwrap(await apiClient.get(`/public/host-listings/${encodeURIComponent(id)}`))
+  return unwrap(await getPublicBrowse(`/public/host-listings/${encodeURIComponent(id)}`))
 }
 
 // Import a public Drive image to the Host Cloudinary account before saving draft packets.

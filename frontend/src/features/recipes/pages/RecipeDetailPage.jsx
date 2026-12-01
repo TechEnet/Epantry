@@ -352,8 +352,8 @@ function IngredientPackDialog({ request, onFinish }) {
   const [deliveryRows, setDeliveryRows] = useState({})
   const candidates = request.packs || []
   const saved = request.savedSelection
-  const exact = candidates.find(row => row.packUnit === request.unit && Number(row.packQuantity) === Number(request.quantity) && row.minimumPackCount <= 1)
-  const initial = candidates.find(row => saved && packKey(row) === packKey(saved)) || exact || candidates[0]
+  const exact = candidates.find(row => !row.relatedOnly && row.packUnit === request.unit && Number(row.packQuantity) === Number(request.quantity) && row.minimumPackCount <= 1)
+  const initial = candidates.find(row => saved && packKey(row) === packKey(saved)) || exact || candidates.find(row => !row.relatedOnly) || candidates[0]
   const [selectedKey, setSelectedKey] = useState(() => initial ? packKey(initial) : '')
   const initialCount = row => {
     const amount = ingredientPackAmount(row, request.unit)
@@ -362,8 +362,9 @@ function IngredientPackDialog({ request, onFinish }) {
   const [count, setCount] = useState(() => initial ? (saved && packKey(initial) === packKey(saved) && saved.packCount >= initial.minimumPackCount && saved.packCount <= initial.maximumPackCount ? saved.packCount : initialCount(initial)) : 1)
   const sequence = useRef(0)
   const choice = candidates.find(row => packKey(row) === selectedKey)
-  const quoteChoice = checkedPin === pin.trim() ? verified[selectedKey] : null
   const deliveryChoice = checkedPin === pin.trim() ? deliveryRows[selectedKey] : null
+  const relatedChoice = Boolean(choice?.relatedOnly || deliveryChoice?.relatedOnly)
+  const quoteChoice = checkedPin === pin.trim() && !relatedChoice ? verified[selectedKey] : null
   const amount = choice ? ingredientPackAmount(choice, request.unit) : null
   const suggestedCount = amount ? Math.max(choice.minimumPackCount, Math.ceil(request.quantity / amount)) : null
   const minCount = choice ? Math.max(choice.minimumPackCount, quoteChoice?.packCount || 1) : 1
@@ -383,7 +384,7 @@ function IngredientPackDialog({ request, onFinish }) {
       setDeliveryRows(Object.fromEntries(liveRows.map(row => [packKey(row), row])))
       setCheckedPin(postalCode)
       // Do not mistake a failed quantity conversion for an unavailable PIN.
-      if (!liveRows.some(row => row.deliveryAvailable && !isUnmeasuredIngredientPack(row, request.unit))) return
+      if (!liveRows.some(row => row.deliveryAvailable && !row.relatedOnly && !isUnmeasuredIngredientPack(row, request.unit))) return
       const outcome = await createRecipeOutcomePlan(request.slug, {
         targetServings: request.servings, purchaseMode: request.purchaseMode,
         selectedCanonicalIngredientIds: [request.canonicalIngredientId],
@@ -422,18 +423,18 @@ function IngredientPackDialog({ request, onFinish }) {
   const price = quoteChoice?.unitPrice || deliveryChoice?.unitPrice || choice?.unitPrice
   const selectRow = row => {
     setSelectedKey(packKey(row))
-    const checked = checkedPin === pin.trim() ? verified[packKey(row)] : null
+    const checked = checkedPin === pin.trim() && !row.relatedOnly ? verified[packKey(row)] : null
     setCount(checked ? checked.packCount : initialCount(row))
   }
   const pinChecked = Boolean(checkedPin && checkedPin === pin.trim())
   const coverageOk = Boolean(deliveryChoice?.deliveryAvailable)
   // Unknown weight is not a delivery failure. Purchase the real listed pack
   // through the same direct grocery-cart API, without claiming recipe coverage.
-  const manualPack = Boolean(choice && !quoteChoice && isUnmeasuredIngredientPack(choice, request.unit))
-  const manualValid = Boolean(!busy && !adding && manualPack && coverageOk && Number.isSafeInteger(count) && count >= choice.minimumPackCount && count <= maxCount)
+  const manualPack = Boolean(choice && !quoteChoice && (relatedChoice || isUnmeasuredIngredientPack(choice, request.unit)))
+  const manualValid = Boolean(!busy && !adding && manualPack && coverageOk && deliveryChoice && Number.isSafeInteger(count) && count >= deliveryChoice.minimumPackCount && count <= maxCount)
   const selectionMessage = !pinChecked ? '' : !coverageOk ? `Delivery unavailable for this offer at ${checkedPin}.`
     : `Delivery available at ${checkedPin}.`
-  const quantityMessage = !choice ? '' : manualPack
+  const quantityMessage = !choice ? '' : relatedChoice ? 'Related product. Check the cut or variety before buying; recipe quantity is not confirmed.' : manualPack
     ? `Sold as ${choice.packQuantity} ${choice.packUnit} per pack. Quantity in ${request.unit} is not specified. You can buy the listed packs, but they will not be counted as a confirmed recipe quantity.`
     : quoteChoice ? (count < minCount ? `Select at least ${minCount} packs for this recipe.` : count > maxCount ? `Only ${maxCount} packs can be ordered.` : '')
     : pinChecked && coverageOk ? (suggestedCount > (deliveryChoice?.deliveryMaximumPackCount ?? 0) ? 'Not enough packs for the recipe quantity.' : 'Recipe quantity could not be verified. Check again.') : ''
@@ -569,12 +570,13 @@ function IngredientPackDialog({ request, onFinish }) {
             <div className="ep-pack-list" role="group" aria-label="Available seller packs">
               {candidates.map(row=>{
                 const key=packKey(row), active=selectedKey===key, checked=pinChecked?verified[key]:null, delivery=pinChecked?deliveryRows[key]:null
-                const livePrice=checked?.unitPrice||delivery?.unitPrice||row.unitPrice
+                const livePrice=(!row.relatedOnly && checked?.unitPrice)||delivery?.unitPrice||row.unitPrice
                 return <label className="ep-pack-row" key={key} data-selected={active}>
                   <input className="ep-pack-radio" type="radio" name="ingredient-pack" checked={active} disabled={busy||adding} onChange={()=>selectRow(row)}/>
                   <div className="ep-pack-product">
                     <IngredientOfferPhoto url={delivery?.imageUrl || row.imageUrl} name={row.productDisplayName || request.name}/>
                     <div className="ep-pack-product-copy"><strong>{row.productDisplayName || request.name}</strong><p>{row.sellerName}</p>
+                      {row.relatedOnly && <small style={{color:'#173F35',fontSize:12}}>Related option</small>}
                       {pinChecked && <span className="ep-pack-delivery-state" style={{color:delivery?.deliveryAvailable?'#173F35':'#8F3226'}}>{delivery?.deliveryAvailable&&<Check size={13} aria-hidden="true"/>}{delivery?.deliveryAvailable?'Delivery available':'Unavailable at PIN'}</span>}
                     </div>
                   </div>
@@ -598,7 +600,7 @@ function IngredientPackDialog({ request, onFinish }) {
               {choice && <div className="ep-pack-count"><button className="ep-pack-step" type="button" aria-label="Decrease packs" disabled={busy||adding||count<=choice.minimumPackCount} onClick={()=>setCount(v=>v-1)}><Minus size={17}/></button><output aria-live="polite">{count}</output><button className="ep-pack-step" type="button" aria-label="Increase packs" disabled={busy||adding||count>=maxCount} onClick={()=>setCount(v=>v+1)}><Plus size={17}/></button></div>}
             </div>
             {choice && <p aria-live="polite">Selected: <strong>{formatQuantity(choice.packQuantity*count)} {choice.packUnit}</strong>{quoteChoice ? ` · ${extra===0?'Exact quantity':extra>0?`${extra} ${quoteChoice.requirementUnit} extra`:`${-extra} ${quoteChoice.requirementUnit} still needed`}` : suggestedCount ? ` · ${suggestedCount} packs needed` : ''}</p>}
-            {quantityMessage && <p role="status" className="ep-pack-note">{manualPack?`Pack weight/volume not specified in ${request.unit}. Adds to grocery basket only; recipe quantity remains unconfirmed.`:quantityMessage}</p>}
+            {quantityMessage && <p role="status" className="ep-pack-note">{relatedChoice ? quantityMessage : manualPack?`Pack weight/volume not specified in ${request.unit}. Adds to grocery basket only; recipe quantity remains unconfirmed.`:quantityMessage}</p>}
           </section>
         </div>
         {error && <p role="alert" style={{color:'#8F3226',padding:10,background:'#F7E6DD',borderRadius:8,margin:0,fontSize:14}}>{error}</p>}

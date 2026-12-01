@@ -539,6 +539,64 @@ function formatMoney(amountMinor, currency = "INR") {
   }).format(Number(amountMinor) / 100);
 }
 
+// Split only top-level label separators. Keep bracketed sub-ingredients,
+// additive codes and decimal commas together; never infer ingredient facts.
+function splitIngredientDeclaration(value) {
+  const text = String(value ?? "").trim();
+  if (!text) return [];
+  const parts = [];
+  const brackets = [];
+  const closing = { "(": ")", "[": "]", "{": "}" };
+  let start = 0;
+  for (let i = 0; i < text.length; i += 1) {
+    const char = text[i];
+    if (Object.prototype.hasOwnProperty.call(closing, char)) {
+      brackets.push(closing[char]);
+    } else if (char === ")" || char === "]" || char === "}") {
+      if (brackets.pop() !== char) return [text];
+    } else if (!brackets.length && (char === "," || char === ";")) {
+      if (char === ",") {
+        if (/\d/.test(text[i - 1] || "") && /\d/.test(text[i + 1] || "")) continue;
+        // Bare numeric additive codes may be written without parentheses.
+        if (/\d[a-z]?$/i.test(text.slice(start, i).trim()) && /^\s*\d+[a-z]?\s*(?:[,;.]|$)/i.test(text.slice(i + 1))) continue;
+      }
+      const part = text.slice(start, i).trim();
+      if (!part) return [text];
+      parts.push(part);
+      start = i + 1;
+    }
+  }
+  if (brackets.length) return [text];
+  const last = text.slice(start).trim();
+  if (!last) return [text];
+  parts.push(last);
+  return parts;
+}
+
+function IngredientDisplayList({ items }) {
+  return (
+    <ol className="ep-ingredient-items" role="list">
+      {items.map((item, index) => (
+        <li key={index} className={items.length === 1 || item.length > 55 ? "ep-ingredient-item ep-ingredient-item--wide" : "ep-ingredient-item"}>
+          <span className="ep-ingredient-index" aria-hidden="true">{String(index + 1).padStart(2, "0")}</span>
+          <span className="ep-ingredient-text">{item}</span>
+        </li>
+      ))}
+    </ol>
+  );
+}
+
+function IngredientDeclarationList({ title, value }) {
+  const items = splitIngredientDeclaration(value);
+  if (!items.length) return null;
+  return (
+    <div className="ep-ingredient-declaration">
+      <p className="ep-ingredient-source">{title}</p>
+      <IngredientDisplayList items={items} />
+    </div>
+  );
+}
+
 function DetailCard({
   title,
   children,
@@ -2517,6 +2575,15 @@ export default function ProductDetailPage() {
             .ep-product-safety-grid .ep-facts-accordion > details > summary > span:last-child { background:transparent; border:0; color:#173F35; }
             .ep-product-safety-grid .ep-facts-accordion > details[open] > summary > span:last-child { background:#173F35; color:#F7F6F2; }
             .ep-product-safety-grid .ep-facts-accordion > details > div { padding:12px 12px 16px; background:#F7F6F2; }
+            .ep-product-safety-grid .ep-ingredient-content { display:grid; gap:14px; min-width:0; }
+            .ep-product-safety-grid .ep-ingredient-declaration { min-width:0; background:#F7F6F2; border-top:2px solid #C56C42; }
+            .ep-product-safety-grid .ep-ingredient-source { margin:0; padding:9px 10px; background:#D7DDCF; color:#173F35; font-size:14px; line-height:1.4; font-weight:650; display:flex; align-items:center; justify-content:space-between; gap:8px; }
+            .ep-product-safety-grid .ep-ingredient-count { font-variant-numeric:tabular-nums; }
+            .ep-product-safety-grid .ep-ingredient-items { list-style:none; margin:0; padding:0; display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,215px),1fr)); column-gap:12px; }
+            .ep-product-safety-grid .ep-ingredient-item { min-width:0; display:grid; grid-template-columns:28px minmax(0,1fr); align-items:start; gap:9px; padding:10px 5px; border-bottom:1px solid #D7DDCF; }
+            .ep-product-safety-grid .ep-ingredient-item--wide { grid-column:1 / -1; }
+            .ep-product-safety-grid .ep-ingredient-index { display:grid; place-items:center; min-height:27px; padding:2px; background:#F2E2D7; color:#202421; border-radius:4px; font-size:12px; font-weight:650; font-variant-numeric:tabular-nums; line-height:1.3; }
+            .ep-product-safety-grid .ep-ingredient-text { color:#202421; font-size:15px; line-height:1.5; font-weight:500; white-space:pre-wrap; overflow-wrap:anywhere; padding-top:2px; }
             .ep-product-safety-grid .ep-nutrition-table { display:flex; flex-direction:column; min-width:0; border:1px solid #CCD4C5; border-radius:8px; overflow:hidden; background:#F7F6F2; }
             .ep-product-safety-grid .ep-nutrition-table + .ep-nutrition-table { margin-top:12px; }
             .ep-product-safety-grid .ep-nutrition-caption { background:#173F35; color:#F7F6F2 !important; padding:11px 16px; font-weight:600; font-size:14px; }
@@ -2560,44 +2627,23 @@ export default function ProductDetailPage() {
                 title="Ingredients"
                 icon={Package}
               >
-                <div className="space-y-4">
+                <div className="ep-ingredient-content">
                   {factsIngredients && (
-                    <div className="border-l-[3px] border-[#C86C42] bg-[#F8F1E8] px-5 py-4">
-                      <p className="text-sm font-semibold text-[#173F35]">{product.isHostListing || (!product.ingredientDeclarationText && hostFacts?.ingredientDeclarationText) ? "Seller declaration" : "Ingredient declaration"}</p>
-                      <p className="mt-2 whitespace-pre-wrap text-[15px] leading-6 text-stone-800">
-                        {factsIngredients}
-                      </p>
-                    </div>
+                    <IngredientDeclarationList
+                      title={product.isHostListing || (!product.ingredientDeclarationText && hostFacts?.ingredientDeclarationText) ? "Seller declaration" : "Ingredient declaration"}
+                      value={factsIngredients}
+                    />
                   )}
 
                   {hostFacts?.ingredientDeclarationText && product.ingredientDeclarationText && hostFacts.ingredientDeclarationText !== product.ingredientDeclarationText && (
-                    <div className="border-l-[3px] border-[#C56C42] bg-[#F7F6F2] px-4 py-3"><p className="font-semibold">Seller-declared ingredients</p><p className="mt-1 whitespace-pre-wrap">{hostFacts.ingredientDeclarationText}</p></div>
+                    <IngredientDeclarationList title="Seller-declared ingredients" value={hostFacts.ingredientDeclarationText} />
                   )}
                   {product.ingredients?.length > 0 ? (
-                    <div>
-                      <div className="mb-2 flex items-center justify-between gap-3">
-                        <p className="text-[13px] font-black uppercase tracking-[0.12em] text-stone-400">
-                          Ingredients
-                        </p>
-                        <span className="rounded-full border border-emerald-100 bg-emerald-50 px-2.5 py-1 text-[13px] font-black text-emerald-700">
-                          {product.ingredients.length}
-                        </span>
-                      </div>
-
-                      <div className="flex flex-wrap gap-2">
-                        {product.ingredients.map((ingredient, index) => (
-                          <span
-                            key={`${
-                              ingredient.ingredientId || "ingredient"
-                            }-${index}`}
-                            className="rounded-full border border-emerald-100 bg-white px-3 py-1.5 text-sm font-bold text-stone-700 shadow-sm"
-                          >
-                            {ingredient.displayName || "Canonical ingredient"}
-                            {ingredient.percentage !== null && ingredient.percentage !== undefined ? ` · ${ingredient.percentage}%` : ""}
-                            {ingredient.notes ? ` · ${ingredient.notes}` : ""}
-                          </span>
-                        ))}
-                      </div>
+                    <div className="ep-ingredient-declaration">
+                      <p className="ep-ingredient-source">Ingredients <span className="ep-ingredient-count">{product.ingredients.length}</span></p>
+                      <IngredientDisplayList items={product.ingredients.map((ingredient) =>
+                        `${ingredient.displayName || "Canonical ingredient"}${ingredient.percentage !== null && ingredient.percentage !== undefined ? ` · ${ingredient.percentage}%` : ""}${ingredient.notes ? ` · ${ingredient.notes}` : ""}`
+                      )} />
                     </div>
                   ) : !factsIngredients ? <p className="text-sm text-stone-600">No ingredient list available.</p> : null}
                 </div>

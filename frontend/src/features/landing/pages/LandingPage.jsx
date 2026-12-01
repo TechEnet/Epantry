@@ -89,6 +89,22 @@ function LandingPageContent({ initialDiet }) {
   const experienceSectionRef = useRef(null);
 
   const featuredEntranceRef = useRef(null);
+  const [featuredNearViewport, setFeaturedNearViewport] = useState(false);
+  useEffect(() => {
+    const element = featuredEntranceRef.current;
+    if (!element || typeof IntersectionObserver === 'undefined') {
+      setFeaturedNearViewport(true);
+      return undefined;
+    }
+    const observer = new IntersectionObserver(entries => {
+      if (entries.some(entry => entry.isIntersecting)) {
+        setFeaturedNearViewport(true);
+        observer.disconnect();
+      }
+    }, { rootMargin: '1600px 0px' });
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, []);
 
   const shouldReduceMotion = useReducedMotion();
 
@@ -602,6 +618,7 @@ function LandingPageContent({ initialDiet }) {
           slides over Explore, while the product gallery follows normally. */}
       <div ref={featuredEntranceRef} className="relative z-30 -mt-[100svh]">
         <FeaturedContentSection
+          nearViewport={featuredNearViewport}
           selectedDiet={selectedDiet}
           verifiedRecipes={discoveryRecipes}
           groceryEntranceEdgeOpacity={groceryEdgeOpacity}

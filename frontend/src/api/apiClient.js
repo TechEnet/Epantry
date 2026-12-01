@@ -582,3 +582,64 @@ apiClient.interceptors.response.use(
     )
   },
 )
+
+// Public browse reads only. Opt-in at the public service call sites below;
+// do not use for account, orders, carts, prices/stock quotes or mutations.
+const publicBrowseCache = new Map()
+const publicBrowsePending = new Map()
+const PUBLIC_BROWSE_TTL = 30_000
+const PUBLIC_BROWSE_MAX = 120
+let publicBrowseEpoch = 0
+const publicBrowsePath = /^(?:\/catalog\/products(?:\/[^/?]+)?|\/catalog\/categories\/[^/?]+\/products|\/recipes(?:\/[^/?]+(?:\/(?:scale|discovery|food-intelligence))?)?|\/products\/[a-f0-9]{24}\/food-intelligence|\/public\/host-listings(?:\/(?:[a-f0-9]{24}|by-slug\/[^/?]+))?)$/i
+
+function clearPublicBrowse() {
+  publicBrowseEpoch += 1
+  publicBrowseCache.clear()
+  publicBrowsePending.clear()
+}
+
+export function getPublicBrowse(path, options = {}) {
+  // Never share a request with custom credentials, cancellation, headers,
+  // or other request-specific options. Only simple published reads opt in.
+  if (!publicBrowsePath.test(path) || Object.keys(options).some(key => key !== 'params')) {
+    return apiClient.get(path, options)
+  }
+  const params = Object.entries(options.params || {}).sort(([a], [b]) => a.localeCompare(b))
+  if (params.some(([, value]) => value != null && !['string', 'number', 'boolean'].includes(typeof value))) {
+    return apiClient.get(path, options)
+  }
+  const key = JSON.stringify([path, params])
+  const cached = publicBrowseCache.get(key)
+  if (cached && cached.expires > Date.now()) return Promise.resolve({ data: structuredClone(cached.data) })
+  if (cached) publicBrowseCache.delete(key)
+  const pending = publicBrowsePending.get(key)
+  if (pending) return pending.then(data => ({ data: structuredClone(data) }))
+  const epoch = publicBrowseEpoch
+  const task = apiClient.get(path, options).then(response => {
+    const cacheControl = String(response.headers?.['cache-control'] || '')
+    const data = response.data
+    // Never keep failed, private or explicitly non-cacheable responses.
+    if (epoch === publicBrowseEpoch && response.status === 200 && data != null && data.success !== false &&
+        !/(?:no-store|no-cache|private)/i.test(cacheControl)) {
+      publicBrowseCache.set(key, { data, expires: Date.now() + PUBLIC_BROWSE_TTL })
+      while (publicBrowseCache.size > PUBLIC_BROWSE_MAX) publicBrowseCache.delete(publicBrowseCache.keys().next().value)
+    }
+    return data
+  }).finally(() => {
+    if (publicBrowsePending.get(key) === task) publicBrowsePending.delete(key)
+  })
+  publicBrowsePending.set(key, task)
+  return task.then(data => ({ data: structuredClone(data) }))
+}
+
+// A successful catalog/governance write in this tab invalidates these snapshots.
+// Account changes also invalidate the public cache. No private response is stored.
+apiClient.interceptors.response.use(response => {
+  const method = String(response.config?.method || 'get').toLowerCase()
+  const url = String(response.config?.url || '')
+  if (method !== 'get' && /^\/(?:admin|host|auth|catalog|recipes|community)(?:\/|$)/.test(url)) clearPublicBrowse()
+  if (method !== 'get' && /^\/auth\/(?:login|logout|register|session)(?:\/|$)/.test(url) && typeof window !== 'undefined') {
+    window.dispatchEvent(new Event('epantry:public-food-mode-invalidated'))
+  }
+  return response
+})

@@ -334,10 +334,6 @@ import {
             (state) => state.clearDeliveryContext,
         );
 
-    const storedDeliveryContext =
-        useLocationStore(
-            (state) => state.deliveryContext,
-        );
     const [menuIconIndex, setMenuIconIndex] = useState(0);
 
     const [
@@ -887,6 +883,8 @@ import {
         };
     }, [showCustomerCart, isBootstrapping, setDeliveryContext, clearDeliveryContext]);
 
+    // Header data is account-scoped, not route-scoped. Existing events and polling
+    // keep it current without restarting requests on every navigation.
     useEffect(
         () => {
             let cancelled =
@@ -906,7 +904,7 @@ import {
                 );
 
                 if (
-                    storedDeliveryContext?.targetPath
+                    useLocationStore.getState().deliveryContext?.targetPath
                         ?.startsWith('/orders/')
                 ) {
                     clearDeliveryContext();
@@ -1020,7 +1018,7 @@ import {
                                 }
                             }
                         } else if (
-                            storedDeliveryContext?.targetPath
+                            useLocationStore.getState().deliveryContext?.targetPath
                                 ?.startsWith('/orders/')
                         ) {
                             clearDeliveryContext();
@@ -1127,10 +1125,8 @@ import {
             user?.id,
             user?._id,
             activeMode,
-            location.pathname,
             setDeliveryContext,
             clearDeliveryContext,
-            storedDeliveryContext?.targetPath,
         ],
     );
   

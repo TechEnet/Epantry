@@ -1,3 +1,4 @@
+import { getPublicBrowse } from '../../../api/apiClient'
 import {
   apiClient,
 } from '../../../api/apiClient'
@@ -119,7 +120,7 @@ export async function getCatalogProducts({
     false,
 } = {}) {
   const response =
-    await apiClient.get(
+    await getPublicBrowse(
       '/catalog/products',
       {
         params:
@@ -205,7 +206,7 @@ export async function getCatalogProduct(
   }
 
   const response =
-    await apiClient.get(
+    await getPublicBrowse(
       `/catalog/products/${slug}`,
     )
 
@@ -283,7 +284,7 @@ export async function getCatalogCategoryProducts({
   }
 
   const response =
-    await apiClient.get(
+    await getPublicBrowse(
       `/catalog/categories/${slug}/products`,
       {
         params:

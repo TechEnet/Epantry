@@ -1,3 +1,4 @@
+import { lazy, Suspense } from 'react'
 import {
   Navigate,
   useLocation,
@@ -16,14 +17,15 @@ import {
   useAuth,
 } from './features/auth/context/AuthContext'
 
-import AdminObservabilityPage from './features/hardening/pages/AdminObservabilityPage'
-import AdminPrivacyOpsPage from './features/hardening/pages/AdminPrivacyOpsPage'
-import CustomerPrivacyPage from './features/hardening/pages/CustomerPrivacyPage'
 import RouteLoading from './features/system/components/RouteLoading'
 import AppRoutes from './routes/AppRoutes'
 import MfaVerificationNotice from './features/auth/components/MfaVerificationNotice'
 import CookieConsentManager from './features/cookieConsent/CookieConsentManager'
 import WebsiteAnalyticsTracker from './features/websiteAnalytics/WebsiteAnalyticsTracker'
+
+const AdminObservabilityPage = lazy(() => import('./features/hardening/pages/AdminObservabilityPage'))
+const AdminPrivacyOpsPage = lazy(() => import('./features/hardening/pages/AdminPrivacyOpsPage'))
+const CustomerPrivacyPage = lazy(() => import('./features/hardening/pages/CustomerPrivacyPage'))
 
 const M20_ROUTES =
   Object.freeze({
@@ -111,7 +113,9 @@ function AppContent() {
 
     return (
       <M20ApplicationFrame>
-        <CustomerPrivacyPage />
+        <Suspense fallback={<RouteLoading />}>
+          <CustomerPrivacyPage />
+        </Suspense>
       </M20ApplicationFrame>
     )
   }
@@ -180,12 +184,14 @@ function AppContent() {
 
     return (
       <M20ApplicationFrame>
+        <Suspense fallback={<RouteLoading />}>
         {location.pathname ===
         M20_ROUTES.adminPrivacy ? (
           <AdminPrivacyOpsPage />
         ) : (
           <AdminObservabilityPage />
         )}
+        </Suspense>
       </M20ApplicationFrame>
     )
   }

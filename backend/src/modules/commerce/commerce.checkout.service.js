@@ -1852,7 +1852,7 @@ export async function updateDirectMarketplaceCartItem({
       actorUser,
     )
 
-  const cart =
+  let cart =
     await MarketplaceCart
       .findOne({
         _id:
@@ -1863,9 +1863,6 @@ export async function updateDirectMarketplaceCartItem({
 
         sourceType:
           'direct_product',
-
-        status:
-          'draft',
       })
 
   if (
@@ -1883,39 +1880,69 @@ export async function updateDirectMarketplaceCartItem({
     )
   }
 
-  const item =
-    cart.items.id(
-      itemId,
-    ) ||
-    (
-      cart.items ||
-      []
-    ).find(
-      (
-        cartItem,
-      ) =>
-        stringifyId(
-          cartItem.packId,
-        ) ===
-        stringifyId(
-          itemId,
-        ),
-    )
-
-  if (
-    !item
-  ) {
-    throw new ApiError(
-      404,
-      'Marketplace Cart item was not found.',
-      [
-        {
-          code:
-            'DIRECT_CART_ITEM_NOT_FOUND',
-        },
-      ],
-    )
+  if (!['draft', 'checkout_pending'].includes(cart.status)) {
+    throw new ApiError(409, 'This basket is no longer editable. Open your current shopping basket.', [
+      { code: 'DIRECT_CART_STATE_INVALID' },
+    ])
   }
+
+  // A checkout already has its own immutable order/reservation snapshot.
+  // Never edit it in place, even when preparation left the cart in draft.
+  const existingOrder = await ParentOrder.findOne({
+    marketplaceCartId: cart._id,
+    ownerUserId,
+    householdId,
+    status: { $in: ['draft', 'payment_pending', 'confirmed'] },
+  }).select({ status: 1 }).lean()
+  if (existingOrder?.status === 'confirmed') {
+    throw new ApiError(409, 'This basket has already been ordered.', [
+      { code: 'DIRECT_CART_ALREADY_ORDERED' },
+    ])
+  }
+
+  const sourceItem = cart.items.id(itemId)
+  // Older clients sometimes pass a pack ID. Never pick an arbitrary seller
+  // when the same pack occurs on multiple offer lines.
+  const packMatches = sourceItem ? [] : (cart.items || []).filter(
+    (line) => stringifyId(line.packId) === stringifyId(itemId),
+  )
+  if (packMatches.length > 1) {
+    throw new ApiError(409, 'Choose the specific basket item to update.', [
+      { code: 'DIRECT_CART_ITEM_AMBIGUOUS' },
+    ])
+  }
+  const selectedItem = sourceItem || packMatches[0]
+  if (!selectedItem) {
+    throw new ApiError(404, 'Marketplace Cart item was not found.', [
+      { code: 'DIRECT_CART_ITEM_NOT_FOUND' },
+    ])
+  }
+
+  const forkCheckout = cart.status === 'checkout_pending' || Boolean(existingOrder)
+  let forkKey = null
+  if (forkCheckout) {
+    // Copy server-priced lines only. Keep the old checkout, payment intent
+    // and reservations untouched. A retry of this same edit can reuse its draft.
+    const operationKey = operation === 'set_quantity' ? `set-${Number(quantity)}` : operation
+    forkKey = `basket-edit:${cart._id}:${selectedItem._id}:${operationKey}`
+    const existingDraft = await MarketplaceCart.findOne({
+      ownerUserId, householdId, sourceType: 'direct_product',
+      createIdempotencyKey: forkKey, status: 'draft',
+    }).lean()
+    if (existingDraft) {
+      return getMarketplaceCart({ cartId: existingDraft._id, actorUser })
+    }
+    cart = new MarketplaceCart({
+      ownerUserId, householdId, sourceType: 'direct_product',
+      pincode: cart.pincode, fulfillmentType: cart.fulfillmentType,
+      currency: cart.currency, items: cart.items.map((line) => line.toObject()),
+      itemSubtotalMinor: cart.itemSubtotalMinor, sellerCount: cart.sellerCount,
+      knownFeesMinor: null, totalLandedCostMinor: null,
+      landedCostCompleteness: 'item_prices_only', status: 'draft',
+      createIdempotencyKey: forkKey,
+    })
+  }
+  const item = cart.items.id(selectedItem._id)
 
   if (
     operation ===
@@ -2294,7 +2321,20 @@ export async function updateDirectMarketplaceCartItem({
   cart.landedCostCompleteness =
     'item_prices_only'
 
-  await cart.save()
+  try {
+    await cart.save()
+  } catch (error) {
+    if (forkKey && error?.code === 11000) {
+      const existingDraft = await MarketplaceCart.findOne({
+        ownerUserId, householdId, sourceType: 'direct_product',
+        createIdempotencyKey: forkKey, status: 'draft',
+      }).lean()
+      if (existingDraft) {
+        return getMarketplaceCart({ cartId: existingDraft._id, actorUser })
+      }
+    }
+    throw error
+  }
 
   return getMarketplaceCart({
     cartId:
