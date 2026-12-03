@@ -7,7 +7,7 @@ import { HostUnifiedListingPacket } from '../hostOperations/hostUnifiedListing.m
 import { publicHostListingFilter, publishedHostRecord } from '../hostOperations/hostUnifiedListing.public.js'
 
 // Public discovery only. Never use request Host, cookies, draft titles or user data.
-const SITE = 'https://epantry.in'
+const SITE = 'https://www.epantry.in'
 const LIMIT = 50000
 const CACHE_MS = 60 * 1000
 const STATIC_PATHS = ['/', '/about', '/privacy-policy', '/terms', '/grocery', '/brands', '/recipes', '/beverages', '/community', '/learn']

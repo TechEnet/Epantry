@@ -2,7 +2,7 @@ import { useEffect } from 'react'
 import { useLocation } from 'react-router-dom'
 
 // M2: metadata only; consumes the already-loaded public page data.
-const SITE = 'https://epantry.in'
+const SITE = 'https://www.epantry.in'
 const HOME = ['EPANTRY | Recipes, Groceries & Food Intelligence', 'Discover recipes from around the world, explore groceries and brands, and plan everyday cooking with EPANTRY Food Intelligence.']
 const STATIC = {
   '/': HOME,
