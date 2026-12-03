@@ -1,3 +1,4 @@
+import { useDetailSeo, seoPath, seoDescription } from '../../seo/pageSeo'
 import { useEffect, useMemo, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { ArrowLeft, ArrowRight, ArrowUpRight, BookOpen, Globe2, ShoppingBag, UtensilsCrossed } from 'lucide-react'
@@ -190,6 +191,7 @@ export default function CountryExplorePage() {
   const name = String(countryName || '').trim()
   const flag = useMemo(() => countryFlag(name), [name])
   const [data, setData] = useState(null)
+  const [seoLoadedKey, setSeoLoadedKey] = useState(null)
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(true)
 
@@ -201,7 +203,7 @@ export default function CountryExplorePage() {
     apiClient.get(`/public/country-discovery/${encodeURIComponent(name)}`)
       .then((response) => { if (current) setData(response?.data?.data || response?.data || null) })
       .catch((cause) => { if (current) setError(cause?.response?.data?.message || 'Country information is temporarily unavailable. Try again shortly.') })
-      .finally(() => { if (current) setLoading(false) })
+      .finally(() => { if (current) { setLoading(false); setSeoLoadedKey(name) } })
     return () => { current = false }
   }, [name])
 
@@ -219,6 +221,16 @@ export default function CountryExplorePage() {
     .filter((entry) => entry.url)
   const recipes = Array.isArray(data?.recipes) ? data.recipes : []
   const grocery = Array.isArray(data?.grocery) ? data.grocery : []
+  // The API can echo arbitrary country names. Require actual published content
+  // or sourced food history rather than indexing every guessed country URL.
+  const seoCountryHasContent = Boolean(data?.country?.name && (data?.history?.summary || recipes.length || grocery.length))
+  useDetailSeo({
+    title: `${title} – Food Culture & Recipes`,
+    description: seoDescription(story?.summary, `Explore food traditions, recipes and grocery products from ${title} on EPANTRY.`),
+    canonical: seoPath('/explore/countries', data?.country?.name),
+    status: loading || seoLoadedKey !== name ? 'pending' : error || !seoCountryHasContent ? 'unavailable' : 'ready',
+  })
+
 
   return (
     <main className="country-explore min-h-screen bg-[#F7F6F2]">

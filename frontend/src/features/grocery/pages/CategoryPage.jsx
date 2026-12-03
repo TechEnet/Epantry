@@ -1,3 +1,4 @@
+import { useDetailSeo, seoPath, seoDescription } from '../../seo/pageSeo'
 import { ArrowLeft, ArrowUpRight, ChevronDown, Package } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { Link, useParams } from "react-router-dom";
@@ -159,6 +160,13 @@ export default function CategoryPage() {
     initialCategorySlug: slug || "",
   });
   const category = categories.find((item) => item.slug === slug);
+  useDetailSeo({
+    title: category?.name ? `${category.name} – Grocery` : '',
+    description: seoDescription(category?.description, `Explore ${category?.name || 'grocery'} products on EPANTRY.`),
+    canonical: seoPath('/grocery/category', category?.slug),
+    status: loading ? 'pending' : error || !category?.name ? 'unavailable' : 'ready',
+  });
+
 
   const [showAll, setShowAll] = useState(false);
   const [fullProducts, setFullProducts] = useState(null);

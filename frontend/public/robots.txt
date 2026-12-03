@@ -1,0 +1,6 @@
+# EPANTRY public crawl policy
+# Private routes use noindex headers and existing authentication.
+User-agent: *
+Allow: /
+
+Sitemap: https://epantry.in/sitemap.xml

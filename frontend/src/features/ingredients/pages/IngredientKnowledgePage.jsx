@@ -1,3 +1,4 @@
+import { useDetailSeo, seoPath, seoDescription } from '../../seo/pageSeo'
 import { useEffect, useMemo, useState } from 'react'
 import { Link, useParams, useSearchParams } from 'react-router-dom'
 import {
@@ -176,6 +177,7 @@ export default function IngredientKnowledgePage() {
   const [query] = useSearchParams()
   const listingId = query.get('listing') || ''
   const [data, setData] = useState(null)
+  const [seoLoadedKey, setSeoLoadedKey] = useState(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [locationIndex, setLocationIndex] = useState(0)
@@ -202,12 +204,19 @@ export default function IngredientKnowledgePage() {
     getIngredientKnowledge(ref, { listingId })
       .then(result => { if (alive) setData(result) })
       .catch(cause => { if (alive) setError(cause?.response?.data?.message || cause?.message || 'Ingredient details are unavailable.') })
-      .finally(() => { if (alive) setLoading(false) })
+      .finally(() => { if (alive) { setLoading(false); setSeoLoadedKey(JSON.stringify([ref, listingId])) } })
     return () => { alive = false }
   }, [ref, listingId])
 
   const ingredient = data?.identity || {}
   const name = ingredient.displayName || ingredient.name || 'Ingredient'
+  useDetailSeo({
+    title: `${name} – Ingredient Atlas`,
+    description: seoDescription(data?.overview, `Explore ${name}, related recipes and ingredient information on EPANTRY.`),
+    canonical: seoPath('/ingredients', ingredient.slug),
+    status: loading || seoLoadedKey !== JSON.stringify([ref, listingId]) ? 'pending' : error || !ingredient.catalogMatched || !ingredient.slug ? 'unavailable' : 'ready',
+  })
+
   const locations = Array.isArray(data?.topLocations) ? data.topLocations : []
   const varieties = Array.isArray(data?.varieties) ? data.varieties : []
   const products = Array.isArray(data?.topProducts) ? data.topProducts : []

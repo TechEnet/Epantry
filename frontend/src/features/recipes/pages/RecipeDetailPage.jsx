@@ -1,3 +1,4 @@
+import { useDetailSeo, seoPath, seoDescription, buildRecipeSchema } from '../../seo/pageSeo'
 import {
   ArrowLeft,
   ArrowRight,
@@ -1402,12 +1403,14 @@ export default function RecipeDetailPage() {
     )
 
   const [
-    detailsFoodIntelligence,
+    detailsFoodIntelligenceRecord,
     setDetailsFoodIntelligence,
   ] =
     useState(
       null,
     )
+
+  const detailsFoodIntelligence = detailsFoodIntelligenceRecord?.value ?? null
 
   const [
     pantryReconciliation,
@@ -1803,7 +1806,7 @@ export default function RecipeDetailPage() {
 
           if (active) {
             setDetailsFoodIntelligence(
-              result,
+              { recipeVersionId, value: result },
             )
           }
         } catch {
@@ -2357,6 +2360,22 @@ export default function RecipeDetailPage() {
     data?.recipe ||
     {}
   const recipeTimeLabels = getPublishedRecipeTimeLabels(recipe)
+  const seoRecipeMatches = String(dish.slug || '').toLowerCase() === String(slug || '').toLowerCase() || (hostListingMode && `host--${data?.hostSubmission?.id}` === slug)
+  // The M1 sitemap uses the stored public slug; ID fallback remains a valid alias.
+  const seoRecipePath = seoPath('/recipes', dish.slug)
+  useDetailSeo({
+    title: dish.name ? (/\brecipe$/i.test(dish.name) ? dish.name : `${dish.name} Recipe`) : '',
+    description: seoDescription(recipe.description || dish.description, `Discover ${dish.name || 'this recipe'}, ingredients and cooking instructions on EPANTRY.`),
+    canonical: seoRecipePath,
+    structuredData: buildRecipeSchema({ data, canonical: seoRecipePath, hostListingMode,
+      facts: getRecipeSheetFacts(
+        detailsFoodIntelligenceRecord?.recipeVersionId === recipe.id ? detailsFoodIntelligence : null,
+        data?.hostSubmission, hostListingMode,
+      ),
+    }),
+    status: loading || (data && !seoRecipeMatches && !error) ? 'pending' : error || !dish.name || !seoRecipePath || hostRecipeNotShared || (!hostListingMode && recipe.seoIndexable !== true) ? 'unavailable' : 'ready',
+  })
+
 
   const restaurant =
     data?.restaurant ||

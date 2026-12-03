@@ -165,6 +165,9 @@ export function serializePublicRecipeVersion(
   }
 
   return {
+    // M2: public search eligibility; not an authorization decision.
+    seoIndexable: value.visibility === undefined || value.visibility === 'public',
+
     id:
       stringifyId(
         value._id ||

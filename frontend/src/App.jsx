@@ -1,4 +1,4 @@
-import { lazy, Suspense } from 'react'
+import { lazy, Suspense, useLayoutEffect } from 'react'
 import {
   Navigate,
   useLocation,
@@ -19,9 +19,63 @@ import {
 
 import RouteLoading from './features/system/components/RouteLoading'
 import AppRoutes from './routes/AppRoutes'
+import { applyRouteSeo } from './features/seo/pageSeo'
 import MfaVerificationNotice from './features/auth/components/MfaVerificationNotice'
 import CookieConsentManager from './features/cookieConsent/CookieConsentManager'
 import WebsiteAnalyticsTracker from './features/websiteAnalytics/WebsiteAnalyticsTracker'
+
+// SEO M0: only known public content routes are eligible for indexing.
+// This is not an authorization check. Existing route guards remain responsible
+// for access control. Dynamic content validity is handled in the next SEO phase.
+const PUBLIC_INDEXABLE_ROUTES = [
+  /^\/$/,
+  /^\/(?:about|privacy-policy|terms|grocery|brands|recipes|beverages|community|learn)$/i,
+  /^\/grocery\/(?:category|product)\/[^/]+$/i,
+  /^\/brands\/[^/]+(?:\/products\/[^/]+\/history)?$/i,
+  /^\/recipes\/[^/]+(?:\/history)?$/i,
+  /^\/(?:ingredients|promotions|creators|dish-passports)\/[^/]+$/i,
+  /^\/explore\/countries\/[^/]+$/i,
+  /^\/explore\/host-listings$/i,
+  /^\/community\/[^/]+$/i,
+]
+
+const PUBLIC_UTILITY_ROUTES = new Set([
+  '/grocery/search-results',
+  '/recipes/what-should-we-cook',
+  '/recipes/what-should-we-cook/history',
+  '/community/shared',
+])
+
+function isIndexablePath(pathname) {
+  const path = pathname.replace(/\/+$/, '') || '/'
+  if (PUBLIC_UTILITY_ROUTES.has(path.toLowerCase())) return false
+  return PUBLIC_INDEXABLE_ROUTES.some((pattern) => pattern.test(path))
+}
+
+function RouteIndexingPolicy() {
+  const { pathname, search } = useLocation()
+
+  useLayoutEffect(() => {
+    // Do not emit a blanket noindex in index.html: Google may skip JS rendering.
+    // Vercel also sends noindex headers for known private/utility URL families.
+    const legacyListingDetail = pathname.replace(/\/+$/, '').toLowerCase() === '/explore/host-listings' && new URLSearchParams(search).has('item')
+    const indexable = isIndexablePath(pathname) && !legacyListingDetail
+    applyRouteSeo(pathname, indexable)
+    const existing = document.head.querySelector('meta[data-epantry-route-robots]')
+    if (indexable) {
+      existing?.remove()
+      return
+    }
+
+    const meta = existing || document.createElement('meta')
+    meta.setAttribute('name', 'robots')
+    meta.setAttribute('content', 'noindex, nofollow')
+    meta.setAttribute('data-epantry-route-robots', '')
+    if (!existing) document.head.appendChild(meta)
+  }, [pathname, search])
+
+  return null
+}
 
 const AdminObservabilityPage = lazy(() => import('./features/hardening/pages/AdminObservabilityPage'))
 const AdminPrivacyOpsPage = lazy(() => import('./features/hardening/pages/AdminPrivacyOpsPage'))
@@ -205,6 +259,7 @@ function AppContent() {
 export default function App() {
   return (
     <>
+      <RouteIndexingPolicy />
       <MfaVerificationNotice />
       <AppContent />
       <CookieConsentManager />

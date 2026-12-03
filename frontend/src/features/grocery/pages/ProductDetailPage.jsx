@@ -1,3 +1,4 @@
+import { useDetailSeo, seoPath, seoDescription, buildProductSchema } from '../../seo/pageSeo'
 import {
   ArrowLeft,
   ArrowRight,
@@ -1678,6 +1679,18 @@ export default function ProductDetailPage() {
   const { slug } = useParams();
 
   const { product, loading, error } = useProductDetail(slug);
+  const seoProductMatches = String(product?.slug || '').toLowerCase() === String(slug || '').toLowerCase() || (product?.isHostListing && `host--${product.hostSubmission?.id}` === slug);
+  const seoProductPath = product?.isHostListing
+    ? (/^\/grocery\/product\/[a-z0-9_-]+$/i.test(product.hostSubmission?.marketplaceProductPath || '') ? product.hostSubmission.marketplaceProductPath : '')
+    : seoPath('/grocery/product', product?.slug);
+  useDetailSeo({
+    title: product?.displayName ? `${product.displayName} – Grocery` : '',
+    description: seoDescription(product?.description, `Explore ${product?.displayName || 'this product'}, pack details and published food information on EPANTRY.`),
+    canonical: seoProductPath,
+    structuredData: buildProductSchema(product, seoProductPath, visibleProductBrand(product)),
+    status: loading || (product && !seoProductMatches && !error) ? 'pending' : error || !product?.displayName || !seoProductPath ? 'unavailable' : 'ready',
+  });
+
 
   const [zoomPreview, setZoomPreview] = useState(null);
 

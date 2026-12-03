@@ -1,3 +1,4 @@
+import { useDetailSeo, seoPath } from '../../seo/pageSeo'
 import {
   ArrowLeft,
   ArrowRight,
@@ -61,6 +62,7 @@ export default function BrandDetailPage() {
   const { brandKey } = useParams();
 
   const [data, setData] = useState(null);
+  const [seoLoadedKey, setSeoLoadedKey] = useState(null);
 
   const [loading, setLoading] = useState(true);
 
@@ -87,6 +89,7 @@ export default function BrandDetailPage() {
       } finally {
         if (active) {
           setLoading(false);
+          setSeoLoadedKey(brandKey);
         }
       }
     }
@@ -97,6 +100,14 @@ export default function BrandDetailPage() {
       active = false;
     };
   }, [brandKey]);
+  const seoBrand = data?.brand;
+  useDetailSeo({
+    title: seoBrand?.displayName || seoBrand?.name || '',
+    description: getBrandDescription(seoBrand),
+    canonical: seoPath('/brands', seoBrand?.slug || seoBrand?.id),
+    status: loading || seoLoadedKey !== brandKey ? 'pending' : error || !seoBrand?.slug ? 'unavailable' : 'ready',
+  });
+
 
   if (loading) {
     return (

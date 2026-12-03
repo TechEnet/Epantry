@@ -136,6 +136,7 @@ import universalProductRoutes from './modules/universalProduct/universalProduct.
 import bookmarkRoutes from './modules/bookmarks/bookmark.routes.js'
 import accountRoutes from './modules/users/account.routes.js'
 import healthRoutes from './routes/health.routes.js'
+import sitemapRoutes from './modules/seo/sitemap.routes.js'
 
 const app =
   express()
@@ -272,6 +273,9 @@ app.use(
 
   healthRoutes,
 )
+
+// SEO M1: rate-limited, anonymous, read-only XML sitemap.
+app.use('/api/v1/seo', sitemapRoutes)
 
 app.use(
   '/api/v1/meta',
