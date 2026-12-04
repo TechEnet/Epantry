@@ -446,7 +446,42 @@ export default function GroceryPage() {
           @media (hover:hover){.ep-grocery-collection .egc-tile:hover{border-color:var(--egc-clay);box-shadow:0 4px 14px rgba(32,36,33,.07)}.ep-grocery-collection .egc-tile:hover .egc-image{transform:scale(1.035)}}
           @media (max-width:1359px){.ep-grocery-collection .egc-grid{grid-template-columns:repeat(4,minmax(0,1fr))}.ep-grocery-collection .egc-filterbar{grid-template-columns:minmax(160px,1.2fr) minmax(140px,.85fr) minmax(220px,1fr) auto}.ep-grocery-collection .egc-filter-title{grid-column:1/-1}}
           @media (max-width:900px){.ep-grocery-collection .egc-grid{grid-template-columns:repeat(3,minmax(0,1fr))}.ep-grocery-collection .egc-filterbar{grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}.ep-grocery-collection .egc-food-group{grid-column:1/-1}.ep-grocery-collection .egc-filter-title{grid-column:1}.ep-grocery-collection .egc-reset{grid-column:2;grid-row:1;justify-self:end;min-height:28px}.ep-grocery-collection .egc-heading{gap:14px}}
-          @media (max-width:767px){.ep-grocery-collection{padding:20px 0 27px}.ep-grocery-collection .page-shell{box-sizing:border-box;width:100%;max-width:none;padding-inline:12px}.ep-grocery-collection .egc-heading{display:grid;grid-template-columns:minmax(0,1fr);justify-content:stretch;gap:12px;margin-bottom:12px}.ep-grocery-collection .egc-search{width:100%}.ep-grocery-collection .egc-filterbar{padding:9px;gap:9px}.ep-grocery-collection .egc-filter-group:not(.egc-food-group){display:block}.ep-grocery-collection .egc-filter-label{display:block;margin-bottom:4px}.ep-grocery-collection .egc-filter-title{font-size:15px!important}.ep-grocery-collection .egc-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:12px 10px}.ep-grocery-collection .egc-tile{border-radius:10px}.ep-grocery-collection .egc-photo{aspect-ratio:1.15}.ep-grocery-collection .egc-image{inset:5px;width:calc(100% - 10px);height:calc(100% - 10px)}.ep-grocery-collection .egc-diet-mark{top:5px;right:5px;padding:2px}.ep-grocery-collection .egc-tile-info{padding:9px 9px 10px}.ep-grocery-collection .ep-grocery-name{font-size:16px!important}.ep-grocery-collection .egc-quantity{font-size:13px;margin:4px 0 8px!important}.ep-grocery-collection .egc-price{gap:3px 6px;padding-top:7px;min-height:31px}.ep-grocery-collection .egc-selling{font-size:20px}.ep-grocery-collection .egc-list-price{font-size:13px}.ep-grocery-collection .egc-results{margin-top:12px}.ep-grocery-collection .egc-load-more{margin-top:17px}}
+          @media (max-width:767px){
+            .ep-grocery-collection{padding:16px 0 26px}
+            .ep-grocery-collection .page-shell{box-sizing:border-box;width:100%;max-width:none;padding-inline:10px}
+            .ep-grocery-collection .egc-heading{display:grid;grid-template-columns:minmax(0,1fr);justify-content:stretch;gap:10px;margin-bottom:10px}
+            .ep-grocery-collection #grocery-collection-heading{font-size:clamp(24px,6.4vw,28px)!important}
+            .ep-grocery-collection .egc-eyebrow{margin-bottom:4px}
+            .ep-grocery-collection .egc-search{width:100%}
+            .ep-grocery-collection .egc-search-field{box-sizing:border-box;min-height:46px;padding-inline:10px;gap:8px}
+            .ep-grocery-collection .egc-search-field input{box-sizing:border-box;flex:1 1 0;width:0;min-width:0;min-height:44px;font-size:16px}
+            .ep-grocery-collection .egc-filterbar{grid-template-columns:repeat(2,minmax(0,1fr));align-items:end;padding:10px;gap:8px 10px;border-top-width:3px}
+            .ep-grocery-collection .egc-filter-title{grid-column:1;grid-row:1;align-self:center;min-width:0;gap:6px;font-size:14px!important;white-space:normal}
+            .ep-grocery-collection .egc-filter-title svg{width:17px;height:17px}
+            .ep-grocery-collection .egc-filter-group:not(.egc-food-group){display:block;min-width:0;grid-row:2}
+            .ep-grocery-collection .egc-filter-group:nth-child(2){grid-column:1}
+            .ep-grocery-collection .egc-filter-group:nth-child(3){grid-column:2}
+            .ep-grocery-collection .egc-filter-label{display:block;margin-bottom:4px;font-size:13px;line-height:1.3}
+            .ep-grocery-collection .egc-select{min-height:44px;font-size:16px;padding:7px 25px 7px 8px}
+            .ep-grocery-collection .egc-select-chevron{right:7px;width:14px;height:14px}
+            .ep-grocery-collection .egc-food-group{grid-column:1/-1;grid-row:3}
+            .ep-grocery-collection .egc-diets{box-sizing:border-box}
+            .ep-grocery-collection .egc-diets button{min-width:0;min-height:40px;padding:4px;font-size:13px}
+            .ep-grocery-collection .egc-reset{grid-column:2;grid-row:1;align-self:center;justify-self:end;min-height:32px}
+            .ep-grocery-collection .egc-results{margin-top:12px}
+            .ep-grocery-collection .egc-grid{grid-template-columns:repeat(2,minmax(0,1fr));grid-auto-rows:auto;gap:10px 8px}
+            .ep-grocery-collection .egc-tile{border-radius:10px;min-height:0;height:auto}
+            .ep-grocery-collection .egc-photo{aspect-ratio:1.18}
+            .ep-grocery-collection .egc-image{inset:5px;width:calc(100% - 10px);height:calc(100% - 10px)}
+            .ep-grocery-collection .egc-diet-mark{top:5px;right:5px;padding:2px}
+            .ep-grocery-collection .egc-tile-info{flex:1 1 auto;padding:9px 9px 10px;min-height:0}
+            .ep-grocery-collection .ep-grocery-name{font-size:16px!important;line-height:1.3!important}
+            .ep-grocery-collection .egc-quantity{font-size:13px;margin:4px 0 8px!important}
+            .ep-grocery-collection .egc-price{gap:3px 6px;padding-top:7px;min-height:0}
+            .ep-grocery-collection .egc-selling{font-size:20px}
+            .ep-grocery-collection .egc-list-price{font-size:13px}
+            .ep-grocery-collection .egc-load-more{margin-top:17px}
+          }
           @media (prefers-reduced-motion:reduce){.ep-grocery-collection .egc-tile,.ep-grocery-collection .egc-image{transition:none!important;transform:none!important}.ep-grocery-collection .egc-skeleton{animation:none}}
         `}</style>
         <div className="page-shell">
