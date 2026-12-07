@@ -29,7 +29,7 @@ import WebsiteAnalyticsTracker from './features/websiteAnalytics/WebsiteAnalytic
 // for access control. Dynamic content validity is handled in the next SEO phase.
 const PUBLIC_INDEXABLE_ROUTES = [
   /^\/$/,
-  /^\/(?:about|privacy-policy|terms|grocery|brands|recipes|beverages|community|learn)$/i,
+  /^\/(?:about|privacy-policy|terms|grocery|brands|recipes|beverages|community|learn|login|register)$/i,
   /^\/grocery\/(?:category|product)\/[^/]+$/i,
   /^\/brands\/[^/]+(?:\/products\/[^/]+\/history)?$/i,
   /^\/recipes\/[^/]+(?:\/history)?$/i,
@@ -59,7 +59,9 @@ function RouteIndexingPolicy() {
     // Do not emit a blanket noindex in index.html: Google may skip JS rendering.
     // Vercel also sends noindex headers for known private/utility URL families.
     const legacyListingDetail = pathname.replace(/\/+$/, '').toLowerCase() === '/explore/host-listings' && new URLSearchParams(search).has('item')
-    const indexable = isIndexablePath(pathname) && !legacyListingDetail
+    // Only clean public auth entry URLs are eligible; returnTo can carry invitation context.
+    const authEntryWithQuery = /^\/(?:login|register)\/?$/i.test(pathname) && Boolean(search)
+    const indexable = isIndexablePath(pathname) && !legacyListingDetail && !authEntryWithQuery
     applyRouteSeo(pathname, indexable)
     const existing = document.head.querySelector('meta[data-epantry-route-robots]')
     if (indexable) {

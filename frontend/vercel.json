@@ -210,7 +210,28 @@
       ]
     },
     {
+      "source": "/login/:path+",
+      "headers": [
+        {
+          "key": "X-Robots-Tag",
+          "value": "noindex, nofollow"
+        }
+      ]
+    },
+    {
       "source": "/login/:path*",
+      "has": [
+        { "type": "query", "key": "returnTo" }
+      ],
+      "headers": [
+        {
+          "key": "X-Robots-Tag",
+          "value": "noindex, nofollow"
+        }
+      ]
+    },
+    {
+      "source": "/register/:path+",
       "headers": [
         {
           "key": "X-Robots-Tag",
@@ -220,6 +241,9 @@
     },
     {
       "source": "/register/:path*",
+      "has": [
+        { "type": "query", "key": "returnTo" }
+      ],
       "headers": [
         {
           "key": "X-Robots-Tag",

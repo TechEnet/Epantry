@@ -13,6 +13,8 @@ const STATIC = {
   '/community': ['Food & Recipe Community | EPANTRY', 'Explore public recipes and food stories from the EPANTRY community.'],
   '/learn': ['Learn About Food & Cooking | EPANTRY', 'Explore food and cooking learning resources on EPANTRY.'],
   '/about': ['About EPANTRY | Food Intelligence', 'Learn about EPANTRY and its approach to food, recipes and grocery discovery.'],
+  '/login': ['Login | EPANTRY', 'Sign in to your EPANTRY account to cook, shop and save.'],
+  '/register': ['Register | EPANTRY', 'Create an EPANTRY account to explore recipes, groceries and food discovery.'],
   '/privacy-policy': ['Privacy Policy | EPANTRY', 'Read the EPANTRY privacy policy.'],
   '/terms': ['Terms & Conditions | EPANTRY', 'Read the terms and conditions for using EPANTRY.'],
   '/explore/host-listings': ['Explore Food Listings | EPANTRY', 'Discover published food listings on EPANTRY.'],
@@ -83,8 +85,8 @@ function integer(value) { const n = numeric(value); return Number.isSafeInteger(
 function optionalText(target, key, value) { const t = plain(value); if (t) target[key] = t }
 function homepageSchema() {
   return [
-    { '@type': 'Organization', '@id': `${SITE}/#organization`, name: 'EPANTRY', url: `${SITE}/` },
-    { '@type': 'WebSite', '@id': `${SITE}/#website`, name: 'EPANTRY', url: `${SITE}/`, publisher: { '@id': `${SITE}/#organization` } },
+    { '@type': 'Organization', '@id': `${SITE}/#organization`, name: 'EPANTRY', url: `${SITE}/`, description: HOME[1], logo: `${SITE}/branding/epantry-wordmark.webp` },
+    { '@type': 'WebSite', '@id': `${SITE}/#website`, name: 'EPANTRY', alternateName: 'EPANTRY.in', url: `${SITE}/`, publisher: { '@id': `${SITE}/#organization` } },
   ]
 }
 const BREADCRUMB_PARENTS = [
