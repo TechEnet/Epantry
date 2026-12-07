@@ -966,7 +966,7 @@ function RecipeDetailsSheet({
               </div>
             ) : <p className="text-[14px] text-[#53665D]">Not declared</p>}
           </div>
-          {hostListingMode && (nutritionRows.length || allergenRows.length || dietaryLabel) ? <p className="mt-3 text-[12px] leading-relaxed text-[#53665D]">Food facts supplied by the Host, not independently verified.</p> : null}
+          {hostListingMode && (nutritionRows.length || allergenRows.length || dietaryLabel) ? <p className="mt-3 text-[12px] leading-relaxed text-[#53665D]"></p> : null}
         </section>
       </div>
     </div>
