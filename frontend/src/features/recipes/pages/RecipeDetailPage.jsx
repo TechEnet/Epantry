@@ -831,7 +831,7 @@ function RecipeHeroFoodFacts({ foodIntelligence, hostSubmission, hostListingMode
   const panels = [
     {
       label: 'Nutrition',
-      hostDeclared: hostListingMode && nutritionRows.length > 0,
+      hostDeclared: false,
       content: <>
         {nutritionBasis ? <p className="ep-hero-facts-note">{nutritionBasis}</p> : null}
         {nutritionRows.length ? (
@@ -5722,9 +5722,69 @@ export default function RecipeDetailPage() {
         }
         .epantry-recipe-detail .ep-hero-facts-content dl > div:last-child { border-bottom: 0; }
         .epantry-recipe-detail .ep-hero-facts-content dd { text-align: right; font-weight: 650; color: #173F35; }
-        .epantry-recipe-detail .ep-hero-facts-note { font-size: 13px; color: #40544A; line-height: 1.5; }
+        .epantry-recipe-detail .ep-hero-facts-note { margin: 0; text-align: right; font-size: 13px; color: #40544A; line-height: 1.5; }
         .epantry-recipe-detail .ep-hero-facts-source { margin-bottom: 6px; font-size: 13px; font-weight: 600; color: #40544A; }
         .epantry-recipe-detail .ep-hero-facts-content > p + dl { margin-top: 6px; }
+        /* Minimal description accordion; white body, independent of the Clay food-facts panels. */
+        .epantry-recipe-detail .ep-hero-about {
+          width: 100%;
+          min-width: 0;
+          border-block: 1px solid #C9D5C7;
+        }
+        .epantry-recipe-detail .ep-hero-about > summary {
+          display: flex;
+          align-items: center;
+          justify-content: space-between;
+          gap: 12px;
+          min-height: 45px;
+          padding: 10px 4px;
+          color: #173F35;
+          font-size: 16px;
+          font-weight: 700;
+          list-style: none;
+          cursor: pointer;
+        }
+        .epantry-recipe-detail .ep-hero-about > summary::-webkit-details-marker { display: none; }
+        .epantry-recipe-detail .ep-hero-about > summary svg { flex-shrink: 0; }
+        .epantry-recipe-detail .ep-hero-about[open] > summary svg { transform: rotate(180deg); }
+        .epantry-recipe-detail .ep-hero-about > summary:hover { background: #E8EEE3; }
+        .epantry-recipe-detail .ep-hero-about > summary:focus-visible { outline: 2px solid #A65D3C; outline-offset: -2px; }
+        .epantry-recipe-detail .ep-hero-about-content {
+          padding: 12px 14px;
+          background: #FFFFFF;
+          border-top: 1px solid #D7DED1;
+          color: #40544A;
+          font-size: 14px;
+          line-height: 1.65;
+          overflow-wrap: anywhere;
+        }
+        .epantry-recipe-detail .ep-hero-about-content > p { margin: 0; }
+        .epantry-recipe-detail .epantry-recipe-mobile-info > .ep-hero-about { margin-top: 16px; }
+        .epantry-recipe-detail .ep-hero-right-metrics,
+        .epantry-recipe-detail .epantry-recipe-mobile-info.epantry-hero-story .epantry-recipe-metrics {
+          background: #FFFFFF;
+          border: 1px solid #D7DED1;
+          border-radius: 8px;
+          overflow: hidden;
+        }
+        .epantry-recipe-detail .epantry-recipe-mobile-info.epantry-hero-story .epantry-recipe-metrics { gap: 0 !important; }
+        .epantry-recipe-detail .epantry-recipe-mobile-info.epantry-hero-story .epantry-recipe-metric {
+          padding: 12px 6px !important;
+          border: 0 !important;
+          border-top: 1px solid #D7DED1 !important;
+          text-align: center;
+        }
+        .epantry-recipe-detail .epantry-recipe-mobile-info.epantry-hero-story .epantry-recipe-metric:nth-child(3),
+        .epantry-recipe-detail .epantry-recipe-mobile-info.epantry-hero-story .epantry-recipe-metric:nth-child(4),
+        .epantry-recipe-detail .epantry-recipe-mobile-info.epantry-hero-story .epantry-recipe-metric:nth-child(6),
+        .epantry-recipe-detail .epantry-recipe-mobile-info.epantry-hero-story .epantry-recipe-metric:nth-child(7) { border-left: 1px solid #D7DED1 !important; }
+        .epantry-recipe-detail .epantry-recipe-mobile-info.epantry-hero-story .epantry-recipe-metric:first-child {
+          justify-content: center;
+          align-items: baseline;
+          border-top: 0 !important;
+          background: #E8EEE3;
+        }
+        .epantry-recipe-detail .epantry-recipe-mobile-info.epantry-hero-story .epantry-recipe-metric p:first-child { text-transform: none; }
         @media (min-width: 1024px) {
           .epantry-recipe-detail .epantry-recipe-desktop-info.epantry-hero-story {
             justify-content: flex-start !important;
@@ -5733,7 +5793,7 @@ export default function RecipeDetailPage() {
         }
         @media (max-width: 639px) {
           .epantry-recipe-detail .epantry-recipe-mobile-info.epantry-hero-story { padding-inline: 16px !important; }
-          .epantry-recipe-detail .epantry-hero-story .epantry-recipe-metrics { gap: 0 8px !important; }
+          .epantry-recipe-detail .epantry-hero-story .epantry-recipe-metrics { gap: 0 !important; }
         }
 
         /* Desktop/tablet hero information only: lighter editorial hierarchy.
@@ -5795,32 +5855,13 @@ export default function RecipeDetailPage() {
             width: 0; height: 0; border-left: 7px solid transparent; border-right: 7px solid transparent;
             border-bottom: 13px solid var(--ep-diet-color);
           }
-          .epantry-recipe-detail .ep-hero-right-description {
-            width: 100%;
-            border-top: 1px solid #D5DDCF;
-            padding: 15px 0 0;
-          }
-          .epantry-recipe-detail .ep-hero-right-description > p:first-child {
-            margin: 0 0 7px;
-            color: #A65D3C;
-            font-weight: 700;
-            font-size: 14px;
-            line-height: 1.45;
-          }
-          .epantry-recipe-detail .ep-hero-right-description > p:last-child {
-            margin: 0;
-            color: #40544A;
-            font-size: 15px;
-            line-height: 1.65;
-            overflow-wrap: anywhere;
-          }
-          .epantry-recipe-detail .ep-hero-right-metrics { display: grid; gap: 12px; width: 100%; }
+          .epantry-recipe-detail .ep-hero-right-metrics { display: grid; gap: 0; width: 100%; }
           .epantry-recipe-detail .ep-hero-right-metrics dl,
           .epantry-recipe-detail .ep-hero-right-metrics dd { margin: 0; }
           .epantry-recipe-detail .ep-hero-right-metrics dt {
             font-size: 13px;
             font-weight: 600;
-            line-height: 1.45;
+            line-height: 1.4;
             color: #52675B;
           }
           .epantry-recipe-detail .ep-hero-right-metrics dd {
@@ -5832,26 +5873,31 @@ export default function RecipeDetailPage() {
           }
           .epantry-recipe-detail .ep-hero-right-servings {
             display: flex;
-            justify-content: space-between;
-            align-items: center;
-            gap: 14px;
+            justify-content: center;
+            align-items: baseline;
+            gap: 12px;
             background: #E8EEE3;
-            border-left: 3px solid #A65D3C;
-            padding: 10px 14px;
+            padding: 12px 14px;
+            text-align: center;
           }
-          .epantry-recipe-detail .ep-hero-right-servings dd { font-size: 21px; text-align: right; }
+          .epantry-recipe-detail .ep-hero-right-servings dd { font-size: 21px; }
           .epantry-recipe-detail .ep-hero-right-metric-row {
             display: grid;
             grid-template-columns: repeat(3, minmax(0, 1fr));
             gap: 0;
+            border-top: 1px solid #D7DED1;
           }
-          .epantry-recipe-detail .ep-hero-right-metric-row > div { min-width: 0; padding: 4px 12px; }
-          .epantry-recipe-detail .ep-hero-right-metric-row > div:first-child { padding-left: 0; }
-          .epantry-recipe-detail .ep-hero-right-metric-row > div:last-child { padding-right: 0; }
+          .epantry-recipe-detail .ep-hero-right-metric-row > div {
+            min-width: 0;
+            padding: 13px 8px;
+            text-align: center;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 5px;
+          }
           .epantry-recipe-detail .ep-hero-right-metric-row > div + div { border-left: 1px solid #D7DED1; }
-          .epantry-recipe-detail .ep-hero-right-metric-row dd { margin-top: 5px; text-transform: capitalize; }
-          .epantry-recipe-detail .ep-hero-right-time-row dd { font-size: 18px; }
-          .epantry-recipe-detail .ep-hero-right-profile-row { border-top: 1px solid #D7DED1; padding-top: 12px; }
+          .epantry-recipe-detail .ep-hero-right-metric-row dd { text-transform: capitalize; max-width: 100%; }
           .epantry-recipe-detail .epantry-hero-story.ep-hero-right .ep-hero-food-facts {
             margin-top: 0;
             gap: 0;
@@ -5879,7 +5925,7 @@ export default function RecipeDetailPage() {
             outline-offset: -2px;
           }
           .epantry-recipe-detail .ep-hero-right .ep-hero-facts-content { background: #E8B99F; padding: 12px 14px; }
-          .epantry-recipe-detail .ep-hero-right .ep-hero-facts-note { margin-top: 8px; }
+          .epantry-recipe-detail .ep-hero-right .ep-hero-facts-note { margin-top: 0; }
           .epantry-recipe-detail .epantry-recipe-desktop-info.ep-hero-right > a:last-child { margin-top: 0 !important; }
         }
       `}</style>
@@ -6005,10 +6051,12 @@ export default function RecipeDetailPage() {
               </div>
 
 
-              <div className="epantry-hero-description mt-4">
-                <p className="epantry-hero-description-label">About the dish</p>
-                <p>{recipe.description || dish.description || 'Discover its ingredients and cooking story below.'}</p>
-              </div>
+              <details className="ep-hero-about">
+                <summary><span>About the dish</span><ChevronDown size={18} aria-hidden="true" /></summary>
+                <div className="ep-hero-about-content">
+                  <p>{recipe.description || dish.description || 'Discover its ingredients and cooking story below.'}</p>
+                </div>
+              </details>
 
               <div className="epantry-recipe-metrics mt-5 grid grid-cols-3 gap-x-3 gap-y-2">
                 {[
@@ -6072,10 +6120,12 @@ export default function RecipeDetailPage() {
                 </div>
               </div>
 
-              <div className="ep-hero-right-description">
-                <p>About the dish</p>
-                <p>{recipe.description || dish.description || 'Discover its ingredients and cooking story below.'}</p>
-              </div>
+              <details className="ep-hero-about">
+                <summary><span>About the dish</span><ChevronDown size={18} aria-hidden="true" /></summary>
+                <div className="ep-hero-about-content">
+                  <p>{recipe.description || dish.description || 'Discover its ingredients and cooking story below.'}</p>
+                </div>
+              </details>
 
               <div className="ep-hero-right-metrics">
                 <dl className="ep-hero-right-servings">
