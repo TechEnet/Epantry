@@ -1,6 +1,5 @@
 import { useDetailSeo, seoPath, seoDescription, buildRecipeSchema } from '../../seo/pageSeo'
 import {
-  ArrowLeft,
   ArrowRight,
   ArrowUpRight,
   Leaf,
@@ -773,30 +772,6 @@ function resolveRecipeDietaryBadge(foodIntelligence) {
   return null
 }
 
-function RecipeLocalNames({ origin }) {
-  if (!origin?.localName && !origin?.englishName) return null
-  return (
-    <div className="epantry-recipe-local-names mt-3 min-w-0 space-y-2 break-words" aria-label="Documented recipe names">
-      {origin.localName ? (
-        <p className="block whitespace-normal break-words text-[18px] font-medium leading-[1.5] text-[#173F35] sm:text-[21px]" lang="und">
-          {origin.localName}
-          {origin.localLanguage ? <span className="ml-2 text-[12px] font-medium text-[#202421]/60">{origin.localLanguage}</span> : null}
-        </p>
-      ) : null}
-      {origin.reading ? (
-        <p className="text-[13px] font-medium leading-5 text-[#202421]/75">
-          English reading: <span className="font-semibold text-[#202421]">{origin.reading}</span>
-        </p>
-      ) : origin.englishName ? (
-        <p className="text-[13px] font-medium leading-5 text-[#202421]/75">
-          Also known as: <span className="font-semibold text-[#202421]">{origin.englishName}</span>
-        </p>
-      ) : null}
-    </div>
-  )
-}
-
-// The detail sheet uses the same public Host submission as the Recipe Guide.
 // Keep Host declarations separate from governed Food Intelligence evidence.
 function getRecipeSheetFacts(foodIntelligence, hostSubmission, hostListingMode) {
   if (hostListingMode) {
@@ -849,130 +824,66 @@ function getRecipeSheetFacts(foodIntelligence, hostSubmission, hostListingMode) 
   }
 }
 
-function RecipeDetailsSheet({
-  dish,
-  recipe,
-  ingredients,
-  foodIntelligence,
-  discoveryOrigin,
-  hostSubmission,
-  hostListingMode,
-}) {
-  const recipeTimeLabels = getPublishedRecipeTimeLabels(recipe)
-  const ingredientRows = Array.isArray(ingredients) ? ingredients : []
-  const { nutritionRows, allergenRows, dietaryRows, dietaryBadge, nutritionBasis, allergenStatement, dietaryLabel } =
+function RecipeHeroFoodFacts({ foodIntelligence, hostSubmission, hostListingMode }) {
+  const { nutritionRows, allergenRows, dietaryRows, nutritionBasis, allergenStatement, dietaryLabel } =
     getRecipeSheetFacts(foodIntelligence, hostSubmission, hostListingMode)
-  const metrics = [
-    ['Base servings', recipe?.baseServings ?? '—'],
-    ['Prep time', recipeTimeLabels.prep],
-    ['Cook time', recipeTimeLabels.cook],
-    ['Total time', recipeTimeLabels.total],
-    ['Difficulty', recipeDetailLabel(recipe?.difficulty) || '—'],
-    ['Cuisine', dish?.cuisine || '—'],
-    ['Course', dish?.course || '—'],
+
+  const panels = [
+    {
+      label: 'Nutrition',
+      hostDeclared: hostListingMode && nutritionRows.length > 0,
+      content: <>
+        {nutritionBasis ? <p className="ep-hero-facts-note">{nutritionBasis}</p> : null}
+        {nutritionRows.length ? (
+          <dl>{nutritionRows.map((item, index) => (
+            <div key={`${item?.key || item?.name || 'nutrient'}-${index}`}>
+              <dt>{item?.name || recipeDetailLabel(item?.key) || 'Nutrient'}</dt>
+              <dd>{item?.amount ?? '—'} {item?.unit || ''}</dd>
+            </div>
+          ))}</dl>
+        ) : <p>Nutrition details are not available.</p>}
+      </>,
+    },
+    {
+      label: 'Allergens',
+      hostDeclared: hostListingMode && allergenRows.length > 0,
+      content: <>
+        {allergenStatement ? <p>{allergenStatement}</p> : null}
+        {allergenRows.length ? (
+          <dl>{allergenRows.map((item, index) => (
+            <div key={`${item.name}-${index}`}><dt>{item.name}</dt><dd>{item.status}</dd></div>
+          ))}</dl>
+        ) : !allergenStatement ? <p>Allergen information not declared. This does not mean allergen-free.</p> : null}
+      </>,
+    },
+    {
+      label: 'Dietary',
+      hostDeclared: hostListingMode && Boolean(dietaryLabel),
+      content: dietaryLabel ? <p>{dietaryLabel}</p> : dietaryRows.length ? (
+        <dl>{dietaryRows.map((item, index) => (
+          <div key={`${item?.ruleKey || item?.key || 'dietary'}-${index}`}>
+            <dt>{recipeDetailLabel(item?.label || item?.ruleKey || item?.key) || 'Dietary suitability'}</dt>
+            <dd>{recipeDetailLabel(item?.status || item?.outcome || 'Not declared')}</dd>
+          </div>
+        ))}</dl>
+      ) : <p>Dietary suitability is not declared.</p>,
+    },
   ]
 
   return (
-    <div className="recipe-details-sheet absolute inset-0 flex min-h-0 min-w-0 flex-col overflow-hidden bg-[#F7F6F2] text-[#202421]">
-      {/* Reserve space for the existing Photo / Video / Details switch. */}
-      <div className="recipe-details-sheet-header flex h-[76px] shrink-0 items-center border-b border-[#D7DDCF] border-t-4 border-t-[#C56C42] bg-[#D7DDCF] px-4 sm:h-[88px] sm:px-7">
-        <p className="hidden text-[15px] font-bold text-[#173F35] sm:block">Recipe details</p>
-      </div>
-      <div className="recipe-details-sheet-body min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-y-auto"
-        tabIndex={0} role="region" aria-label="Recipe details">
-        <div className="bg-[#F7F6F2] px-4 pb-5 pt-5 sm:px-7 sm:pb-6 sm:pt-6">
-          <p className="mb-2 text-[13px] font-bold uppercase tracking-[0.08em] text-[#9B4728] sm:hidden">Recipe details</p>
-          <div className="flex items-start gap-3">
-            <h2 className="min-w-0 flex-1 break-words text-[26px] font-bold leading-tight tracking-[-0.035em] text-[#202421] sm:text-[34px]">{dish?.name || recipe?.title || 'Recipe'}</h2>
-            {dietaryBadge ? (
-              <span className="mt-1 inline-flex shrink-0 items-center gap-1.5 rounded-md border border-[#D7DDCF] bg-white px-2 py-1.5 text-[12px] font-bold text-[#173F35]">
-                <span aria-hidden="true" className={`grid h-[18px] w-[18px] place-items-center rounded-[2px] border-2 ${dietaryBadge.kind === 'veg' ? 'border-[#16803D]' : 'border-[#9A4836]'}`}>
-                  {dietaryBadge.kind === 'veg' ? <span className="h-2 w-2 rounded-full bg-[#16803D]" /> : <span className="h-0 w-0 border-x-[4px] border-b-[8px] border-x-transparent border-b-[#9A4836]" />}
-                </span>
-                {dietaryBadge.kind === 'veg' ? 'Veg' : 'Non-veg'}
-              </span>
-            ) : null}
+    <div className="ep-hero-food-facts" aria-label="Recipe food information">
+      {panels.map(({ label, content, hostDeclared }) => (
+        <details key={label}>
+          <summary><span>{label}</span><ChevronDown size={18} aria-hidden="true" /></summary>
+          <div className="ep-hero-facts-content">
+            {hostDeclared ? <p className="ep-hero-facts-source">Host-declared</p> : null}
+            {content}
           </div>
-          <RecipeLocalNames origin={discoveryOrigin} />
-          <dl className="mt-5 grid grid-cols-2 gap-x-4 gap-y-3 border-t border-[#D7DDCF] pt-4 sm:grid-cols-3 sm:gap-x-6">
-            {metrics.map(([label, value]) => (
-              <div key={label} className="min-w-0 border-b border-[#D7DDCF] pb-2.5">
-                <dt className="text-[13px] font-medium text-[#53665D]">{label}</dt>
-                <dd className="mt-1 break-words text-[15px] font-bold leading-snug text-[#173F35]">{value}</dd>
-              </div>
-            ))}
-          </dl>
-        </div>
-
-        <section className="border-t border-[#D7DDCF] bg-white px-4 py-5 sm:px-7 sm:py-6">
-          <div className="mb-3 flex items-baseline justify-between gap-3">
-            <h3 className="text-[20px] font-bold tracking-[-0.025em] text-[#173F35] sm:text-[24px]">Ingredients</h3>
-            {ingredientRows.length ? <span className="shrink-0 text-[13px] font-semibold text-[#53665D]">{ingredientRows.length} items</span> : null}
-          </div>
-          {ingredientRows.length ? (
-            <div className="divide-y divide-[#D7DDCF]">
-              {ingredientRows.map((ingredient, index) => (
-                <div key={ingredient.id || index} className="grid grid-cols-[minmax(64px,auto)_minmax(0,1fr)] items-start gap-3 py-2.5 sm:grid-cols-[100px_minmax(0,1fr)] sm:gap-4">
-                  <span className="break-words border-l-2 border-[#C56C42] pl-2 text-[14px] font-bold text-[#173F35]">{formatQuantity(ingredient.quantity)} {ingredient.unit}</span>
-                  <div className="min-w-0 break-words text-[15px] leading-snug">
-                    <p className="font-semibold">{ingredient?.ingredient?.name || ingredient?.name || 'Ingredient'}{ingredient.optional ? <span className="ml-1.5 text-[12px] font-medium text-[#53665D]">(optional)</span> : null}</p>
-                    {ingredient.preparationState ? <p className="mt-1 text-[13px] text-[#53665D]">{ingredient.preparationState}</p> : null}
-                  </div>
-                </div>
-              ))}
-            </div>
-          ) : <p className="text-[14px] text-[#53665D]">Ingredient details are not available.</p>}
-        </section>
-
-        <section className="border-t-2 border-[#C56C42] bg-[#D7DDCF] px-4 py-5 sm:px-7 sm:py-6">
-          <div className="mb-3 flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
-            <h3 className="text-[20px] font-bold tracking-[-0.025em] text-[#173F35] sm:text-[24px]">Nutrition</h3>
-            {nutritionBasis ? <span className="text-[13px] font-semibold text-[#173F35]">{nutritionBasis}</span> : null}
-          </div>
-          {nutritionRows.length ? (
-            <dl className="grid gap-x-5 sm:grid-cols-2">
-              {nutritionRows.map((item, index) => (
-                <div key={`${item?.key || item?.name || 'nutrient'}-${index}`} className="flex min-w-0 items-baseline justify-between gap-3 border-b border-[#173F35]/15 py-2.5 text-[14px]">
-                  <dt className="min-w-0 break-words text-[#173F35]">{item?.name || recipeDetailLabel(item?.key) || 'Nutrient'}</dt>
-                  <dd className="shrink-0 font-bold text-[#202421]">{item?.amount ?? '—'} {item?.unit || ''}</dd>
-                </div>
-              ))}
-            </dl>
-          ) : <p className="text-[14px] text-[#53665D]">Nutrition details are not available.</p>}
-        </section>
-
-        <section className="border-t border-[#D7DDCF] bg-[#F7F6F2] px-4 py-5 sm:px-7 sm:py-6">
-          <h3 className="mb-3 text-[20px] font-bold tracking-[-0.025em] text-[#173F35] sm:text-[24px]">Allergens &amp; dietary</h3>
-          {allergenStatement ? <p className="mb-3 break-words text-[14px] font-medium leading-6">{allergenStatement}</p> : null}
-          {allergenRows.length ? (
-            <dl className="grid gap-x-5 sm:grid-cols-2">
-              {allergenRows.map((item, index) => (
-                <div key={`${item.name}-${index}`} className="flex min-w-0 flex-wrap items-baseline justify-between gap-x-3 gap-y-1 border-b border-[#D7DDCF] py-2.5 text-[14px]">
-                  <dt className="min-w-0 break-words font-medium">{item.name}</dt>
-                  <dd className="break-words font-semibold text-[#173F35]">{item.status}</dd>
-                </div>
-              ))}
-            </dl>
-          ) : !allergenStatement ? <p className="text-[14px] text-[#53665D]">Allergen information not declared. This does not mean allergen-free.</p> : null}
-          <div className="mt-4 border-l-2 border-[#C56C42] bg-[#F4E6DD] px-3 py-3 sm:px-4">
-            <p className="mb-1 text-[13px] font-semibold text-[#53665D]">Dietary</p>
-            {dietaryLabel ? <p className="text-[15px] font-bold text-[#173F35]">{dietaryLabel}</p> : dietaryRows.length ? (
-              <div className="flex flex-wrap gap-x-4 gap-y-2">
-                {dietaryRows.map((item, index) => (
-                  <span key={`${item?.ruleKey || item?.key || 'dietary'}-${index}`} className="break-words text-[14px] font-semibold text-[#173F35]">
-                    {recipeDetailLabel(item?.label || item?.ruleKey || item?.key)}: {recipeDetailLabel(item?.status || item?.outcome || 'Not declared')}
-                  </span>
-                ))}
-              </div>
-            ) : <p className="text-[14px] text-[#53665D]">Not declared</p>}
-          </div>
-          {hostListingMode && (nutritionRows.length || allergenRows.length || dietaryLabel) ? <p className="mt-3 text-[12px] leading-relaxed text-[#53665D]"></p> : null}
-        </section>
-      </div>
+        </details>
+      ))}
     </div>
   )
 }
-
 
 function RecipeEvidenceFallback({ kind, evidence }) {
   const nutrition = Array.isArray(evidence?.nutrition) ? evidence.nutrition : []
@@ -1401,6 +1312,20 @@ export default function RecipeDetailPage() {
     useState(
       'photo',
     )
+
+  const ingredientsSectionRef = useRef(null)
+
+  function scrollToRecipeIngredients() {
+    const section = ingredientsSectionRef.current
+    if (!section) return
+
+    const navbar = document.querySelector('.ep-nav-root')
+    const navbarHeight = navbar?.getBoundingClientRect().height || 0
+    section.style.scrollMarginTop = `${Math.ceil(navbarHeight) + 12}px`
+    const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    section.focus({ preventScroll: true })
+    section.scrollIntoView({ behavior: reduceMotion ? 'instant' : 'smooth', block: 'start', inline: 'nearest' })
+  }
 
   const [
     detailsFoodIntelligenceRecord,
@@ -2402,6 +2327,12 @@ export default function RecipeDetailPage() {
       )
 
   const recipeDietaryBadge = resolveRecipeDietaryBadge(detailsFoodIntelligence)
+  // Use the same current-recipe evidence / public Host declaration as the hero food facts.
+  const heroDietaryBadge = getRecipeSheetFacts(
+    recipe.id && detailsFoodIntelligenceRecord?.recipeVersionId === recipe.id ? detailsFoodIntelligence : null,
+    hostListingMode ? data?.hostSubmission : null,
+    hostListingMode,
+  ).dietaryBadge
   const readyListing = data?.hostSubmission || null
   const isReadyMade = Boolean(readyListing?.sellReadyMade)
   const readyPackId = String(readyListing?.canonicalPackId || '').trim()
@@ -4767,7 +4698,7 @@ export default function RecipeDetailPage() {
             grid-template-columns: repeat(2,minmax(0,1fr)) !important;
             margin-top: 24px !important;
           }
-          .epantry-recipe-detail .epantry-recipe-mobile-info > div:nth-last-child(2) {
+          .epantry-recipe-detail .epantry-recipe-mobile-info > .epantry-hero-description {
             padding: 14px 0 !important;
             border: 0 !important;
             border-top: 2px solid var(--rd-clay) !important;
@@ -5386,10 +5317,10 @@ export default function RecipeDetailPage() {
 
       <style>{`
         /* Recipe hero: fit the first desktop fold below the fixed/sticky header
-           and Recipes breadcrumb. Let unusually long content grow naturally. */
+           only. Let unusually long content grow naturally. */
         @media (min-width: 1024px) {
           .epantry-recipe-detail .epantry-recipe-hero-grid {
-            --ep-recipe-fold: calc(100svh - 126px);
+            --ep-recipe-fold: calc(100svh - 71px);
             min-height: var(--ep-recipe-fold) !important;
             grid-template-rows: minmax(var(--ep-recipe-fold), auto) !important;
           }
@@ -5700,21 +5631,262 @@ export default function RecipeDetailPage() {
         }
       `}</style>
 
-      <div className="page-shell pb-10 pt-5 sm:pb-16 sm:pt-7">
+      <style>{`
+        /* Hero-only: three metric rows, compact expandable food facts. */
+        .epantry-recipe-detail > .page-shell { padding-top: 0 !important; margin-top: 0 !important; }
+        .epantry-recipe-detail .epantry-hero-story .epantry-recipe-metrics {
+          display: grid !important;
+          grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+          gap: 0 14px !important;
+          margin-top: 14px !important;
+          padding-top: 0 !important;
+        }
+        .epantry-recipe-detail .epantry-hero-story .epantry-recipe-metric {
+          min-width: 0;
+          border-bottom: 1px solid #DCE0CF !important;
+          padding: 9px 0 !important;
+        }
+        .epantry-recipe-detail .epantry-hero-story .epantry-recipe-metric:first-child {
+          grid-column: 1 / -1;
+          display: flex;
+          align-items: center;
+          gap: 12px;
+          justify-content: space-between;
+          padding: 10px 12px !important;
+          background: #E6EBDD;
+        }
+        .epantry-recipe-detail .epantry-hero-story .epantry-recipe-metric p:first-child {
+          font-size: 13px !important;
+          line-height: 1.35 !important;
+          letter-spacing: 0 !important;
+        }
+        .epantry-recipe-detail .epantry-hero-story .epantry-recipe-metric p:last-child {
+          font-size: 15px !important;
+          line-height: 1.4 !important;
+          overflow-wrap: anywhere;
+          white-space: normal !important;
+        }
+        .epantry-recipe-detail .epantry-hero-story .epantry-recipe-metric:first-child p:last-child {
+          margin: 0 !important;
+          font-size: 20px !important;
+        }
+        .epantry-recipe-detail .epantry-hero-story .ep-hero-food-facts {
+          width: 100%;
+          min-width: 0;
+          margin-top: 14px;
+          display: grid;
+          gap: 5px;
+        }
+        .epantry-recipe-detail .ep-hero-food-facts > details {
+          min-width: 0;
+          background: #F7F6F2;
+          border: 1px solid #D7DDCF;
+          border-radius: 6px;
+        }
+        .epantry-recipe-detail .ep-hero-food-facts > details > summary {
+          display: flex;
+          align-items: center;
+          justify-content: space-between;
+          gap: 12px;
+          min-height: 44px;
+          padding: 9px 12px;
+          list-style: none;
+          cursor: pointer;
+          color: #173F35;
+          background: #E9EDE2;
+          border-radius: 5px;
+          font-size: 15px;
+          font-weight: 700;
+        }
+        .epantry-recipe-detail .ep-hero-food-facts > details > summary::-webkit-details-marker { display: none; }
+        .epantry-recipe-detail .ep-hero-food-facts > details > summary svg { flex-shrink: 0; }
+        .epantry-recipe-detail .ep-hero-food-facts > details[open] > summary {
+          border-bottom: 1px solid #D7DDCF;
+          border-radius: 5px 5px 0 0;
+        }
+        .epantry-recipe-detail .ep-hero-food-facts > details[open] > summary svg { transform: rotate(180deg); }
+        .epantry-recipe-detail .ep-hero-facts-content {
+          padding: 10px 12px;
+          background: #E8B99F;
+          color: #26382D;
+          font-size: 14px;
+          line-height: 1.5;
+          overflow-wrap: anywhere;
+        }
+        .epantry-recipe-detail .ep-hero-facts-content dl > div {
+          display: grid;
+          grid-template-columns: minmax(0, 1fr) minmax(0, auto);
+          gap: 10px;
+          padding: 7px 0;
+          border-bottom: 1px solid #C99175;
+        }
+        .epantry-recipe-detail .ep-hero-facts-content dl > div:last-child { border-bottom: 0; }
+        .epantry-recipe-detail .ep-hero-facts-content dd { text-align: right; font-weight: 650; color: #173F35; }
+        .epantry-recipe-detail .ep-hero-facts-note { font-size: 13px; color: #40544A; line-height: 1.5; }
+        .epantry-recipe-detail .ep-hero-facts-source { margin-bottom: 6px; font-size: 13px; font-weight: 600; color: #40544A; }
+        .epantry-recipe-detail .ep-hero-facts-content > p + dl { margin-top: 6px; }
+        @media (min-width: 1024px) {
+          .epantry-recipe-detail .epantry-recipe-desktop-info.epantry-hero-story {
+            justify-content: flex-start !important;
+            padding-block: clamp(18px, 2.5vh, 30px) !important;
+          }
+        }
+        @media (max-width: 639px) {
+          .epantry-recipe-detail .epantry-recipe-mobile-info.epantry-hero-story { padding-inline: 16px !important; }
+          .epantry-recipe-detail .epantry-hero-story .epantry-recipe-metrics { gap: 0 8px !important; }
+        }
 
-        <Link
-          to="/recipes"
-          className="focus-ring mb-3 inline-flex items-center gap-2 rounded-full px-1 py-1 text-sm font-semibold text-[#173F35] transition hover:text-[#C86C42]"
-        >
-          <ArrowLeft
-            size={17}
-            aria-hidden="true"
-          />
+        /* Desktop/tablet hero information only: lighter editorial hierarchy.
+           Keep the mobile variant, media pane and existing overflow behavior. */
+        @media (min-width: 640px) {
+          .epantry-recipe-detail .epantry-recipe-desktop-info.ep-hero-right {
+            min-width: 0;
+            align-items: stretch !important;
+            justify-content: flex-start !important;
+            background: #F8F7F2 !important;
+            padding: clamp(24px, 3vh, 36px) clamp(24px, 2.65vw, 46px) !important;
+            gap: clamp(16px, 2.1vh, 24px) !important;
+          }
+          .epantry-recipe-detail .ep-hero-right > * { flex-shrink: 0; min-width: 0; }
+          .epantry-recipe-detail .ep-hero-right-heading > .recipe-edition-eyebrow {
+            margin: 0 0 12px !important;
+            font-size: 13px !important;
+            line-height: 1.5 !important;
+            color: #A65D3C !important;
+          }
+          .epantry-recipe-detail .ep-hero-right-title {
+            display: flex;
+            align-items: flex-start;
+            justify-content: space-between;
+            gap: 14px;
+          }
+          .epantry-recipe-detail .epantry-recipe-desktop-info.ep-hero-right .ep-hero-right-title > h1 {
+            flex: 1 1 0;
+            min-width: 0;
+            max-width: none !important;
+            margin: 0 !important;
+            transform: none !important;
+            font-size: clamp(30px, 2.65vw, 45px) !important;
+            line-height: 1.13 !important;
+            letter-spacing: -.04em !important;
+            font-weight: 700 !important;
+            text-wrap: wrap;
+            overflow-wrap: anywhere;
+            color: #173F35 !important;
+          }
+          .epantry-recipe-detail .ep-hero-diet-mark {
+            --ep-diet-color: #16803D;
+            display: grid;
+            place-items: center;
+            box-sizing: border-box;
+            width: 26px;
+            height: 26px;
+            margin-top: 6px;
+            flex: 0 0 26px;
+            border: 2px solid var(--ep-diet-color);
+            border-radius: 2px;
+            background: #FFFFFF;
+          }
+          .epantry-recipe-detail .ep-hero-diet-mark--veg > span {
+            width: 12px; height: 12px; border-radius: 50%; background: var(--ep-diet-color);
+          }
+          .epantry-recipe-detail .ep-hero-diet-mark--nonveg { --ep-diet-color: #9A4836; }
+          .epantry-recipe-detail .ep-hero-diet-mark--nonveg > span {
+            width: 0; height: 0; border-left: 7px solid transparent; border-right: 7px solid transparent;
+            border-bottom: 13px solid var(--ep-diet-color);
+          }
+          .epantry-recipe-detail .ep-hero-right-description {
+            width: 100%;
+            border-top: 1px solid #D5DDCF;
+            padding: 15px 0 0;
+          }
+          .epantry-recipe-detail .ep-hero-right-description > p:first-child {
+            margin: 0 0 7px;
+            color: #A65D3C;
+            font-weight: 700;
+            font-size: 14px;
+            line-height: 1.45;
+          }
+          .epantry-recipe-detail .ep-hero-right-description > p:last-child {
+            margin: 0;
+            color: #40544A;
+            font-size: 15px;
+            line-height: 1.65;
+            overflow-wrap: anywhere;
+          }
+          .epantry-recipe-detail .ep-hero-right-metrics { display: grid; gap: 12px; width: 100%; }
+          .epantry-recipe-detail .ep-hero-right-metrics dl,
+          .epantry-recipe-detail .ep-hero-right-metrics dd { margin: 0; }
+          .epantry-recipe-detail .ep-hero-right-metrics dt {
+            font-size: 13px;
+            font-weight: 600;
+            line-height: 1.45;
+            color: #52675B;
+          }
+          .epantry-recipe-detail .ep-hero-right-metrics dd {
+            font-size: 16px;
+            font-weight: 700;
+            line-height: 1.4;
+            color: #173F35;
+            overflow-wrap: anywhere;
+          }
+          .epantry-recipe-detail .ep-hero-right-servings {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            gap: 14px;
+            background: #E8EEE3;
+            border-left: 3px solid #A65D3C;
+            padding: 10px 14px;
+          }
+          .epantry-recipe-detail .ep-hero-right-servings dd { font-size: 21px; text-align: right; }
+          .epantry-recipe-detail .ep-hero-right-metric-row {
+            display: grid;
+            grid-template-columns: repeat(3, minmax(0, 1fr));
+            gap: 0;
+          }
+          .epantry-recipe-detail .ep-hero-right-metric-row > div { min-width: 0; padding: 4px 12px; }
+          .epantry-recipe-detail .ep-hero-right-metric-row > div:first-child { padding-left: 0; }
+          .epantry-recipe-detail .ep-hero-right-metric-row > div:last-child { padding-right: 0; }
+          .epantry-recipe-detail .ep-hero-right-metric-row > div + div { border-left: 1px solid #D7DED1; }
+          .epantry-recipe-detail .ep-hero-right-metric-row dd { margin-top: 5px; text-transform: capitalize; }
+          .epantry-recipe-detail .ep-hero-right-time-row dd { font-size: 18px; }
+          .epantry-recipe-detail .ep-hero-right-profile-row { border-top: 1px solid #D7DED1; padding-top: 12px; }
+          .epantry-recipe-detail .epantry-hero-story.ep-hero-right .ep-hero-food-facts {
+            margin-top: 0;
+            gap: 0;
+            border-top: 1px solid #C9D5C7;
+          }
+          .epantry-recipe-detail .ep-hero-right .ep-hero-food-facts > details {
+            border: 0;
+            border-bottom: 1px solid #C9D5C7;
+            border-radius: 0;
+            background: transparent;
+          }
+          .epantry-recipe-detail .ep-hero-right .ep-hero-food-facts > details > summary {
+            min-height: 45px;
+            padding: 10px 4px;
+            border-radius: 0;
+            background: transparent;
+            font-size: 16px;
+          }
+          .epantry-recipe-detail .ep-hero-right .ep-hero-food-facts > details > summary:hover,
+          .epantry-recipe-detail .ep-hero-right .ep-hero-food-facts > details[open] > summary {
+            background: #E8EEE3;
+          }
+          .epantry-recipe-detail .ep-hero-right .ep-hero-food-facts > details > summary:focus-visible {
+            outline: 2px solid #A65D3C;
+            outline-offset: -2px;
+          }
+          .epantry-recipe-detail .ep-hero-right .ep-hero-facts-content { background: #E8B99F; padding: 12px 14px; }
+          .epantry-recipe-detail .ep-hero-right .ep-hero-facts-note { margin-top: 8px; }
+          .epantry-recipe-detail .epantry-recipe-desktop-info.ep-hero-right > a:last-child { margin-top: 0 !important; }
+        }
+      `}</style>
 
-          Recipes
-        </Link>
+      <div className="page-shell pb-10 sm:pb-16">
 
-        <div className="epantry-recipe-hero mt-2 overflow-hidden rounded-[16px] border border-[#DCE0CF] bg-[#F7F6F2]">
+        <div className="epantry-recipe-hero overflow-hidden rounded-[16px] border border-[#DCE0CF] bg-[#F7F6F2]">
 
           <div className="epantry-recipe-hero-grid grid gap-0 lg:grid-cols-[minmax(0,1.16fr)_minmax(0,0.84fr)]">
 
@@ -5756,20 +5928,9 @@ export default function RecipeDetailPage() {
                 ) : null}
                 <button
                   type="button"
-                  onClick={() =>
-                    setRecipeHeroView(
-                      'details',
-                    )
-                  }
-                  className={[
-                    'focus-ring rounded-full px-3 py-1.5 text-[13px] font-semibold transition',
-                    recipeHeroView ===
-                    'details'
-                      ? 'bg-[#173F35] text-white'
-                      : 'text-[#202421]/80 hover:bg-[#DCE0CF]/50',
-                  ].join(
-                    ' ',
-                  )}
+                  onClick={scrollToRecipeIngredients}
+                  aria-controls="recipe-ingredients-section"
+                  className="focus-ring rounded-full px-3 py-1.5 text-[13px] font-semibold text-[#202421]/80 transition hover:bg-[#DCE0CF]/50"
                 >
                   Details
                 </button>
@@ -5792,22 +5953,6 @@ export default function RecipeDetailPage() {
                   poster={publicImageVariant(dish.heroImageUrl, 960) || undefined}
                   className="h-full w-full bg-[#173F35] object-contain"
                   aria-label={`${dish.name || 'Recipe'} preparation video`}
-                />
-              ) : recipeHeroView ===
-              'details' ? (
-                <RecipeDetailsSheet
-                  dish={dish}
-                  recipe={recipe}
-                  ingredients={
-                    data?.ingredients ||
-                    []
-                  }
-                  foodIntelligence={
-                    detailsFoodIntelligence
-                  }
-                  discoveryOrigin={recipeDiscovery?.origin}
-                  hostSubmission={hostListingMode ? data?.hostSubmission : null}
-                  hostListingMode={hostListingMode}
                 />
               ) : dish.heroImageUrl ? (
                 <img
@@ -5859,17 +6004,21 @@ export default function RecipeDetailPage() {
                 ) : null}
               </div>
 
-              <RecipeLocalNames origin={recipeDiscovery?.origin} />
+
+              <div className="epantry-hero-description mt-4">
+                <p className="epantry-hero-description-label">About the dish</p>
+                <p>{recipe.description || dish.description || 'Discover its ingredients and cooking story below.'}</p>
+              </div>
 
               <div className="epantry-recipe-metrics mt-5 grid grid-cols-3 gap-x-3 gap-y-2">
                 {[
                   ['Base servings', hostRecipeNotShared ? 'Not shared' : (recipe.baseServings || '—')],
+                  ['Total time', hostRecipeNotShared ? 'Not shared' : recipeTimeLabels.total],
                   ['Prep time', hostRecipeNotShared ? 'Not shared' : recipeTimeLabels.prep],
                   ['Cook time', hostRecipeNotShared ? 'Not shared' : recipeTimeLabels.cook],
-                  ['Total time', hostRecipeNotShared ? 'Not shared' : recipeTimeLabels.total],
+                  ['Course', dish.course || '—'],
                   ['Difficulty', recipe.difficulty || '—'],
                   ['Cuisine', dish.cuisine || '—'],
-                  ['Course', dish.course || '—'],
                 ].map(([label, value]) => (
                   <div
                     key={label}
@@ -5885,10 +6034,12 @@ export default function RecipeDetailPage() {
                 ))}
               </div>
 
-              <div className="epantry-hero-description mt-4">
-                <p className="epantry-hero-description-label">About the dish</p>
-                <p>{recipe.description || dish.description || 'Discover its ingredients and cooking story below.'}</p>
-              </div>
+              <RecipeHeroFoodFacts
+                key={slug}
+                foodIntelligence={detailsFoodIntelligenceRecord?.recipeVersionId === recipe.id ? detailsFoodIntelligence : null}
+                hostSubmission={hostListingMode ? data?.hostSubmission : null}
+                hostListingMode={hostListingMode}
+              />
 
               {!hostListingMode && <Link
                 to={`/recipes/${dish.slug}/history`}
@@ -5903,44 +6054,60 @@ export default function RecipeDetailPage() {
 
             </div>
 
-            <div className="epantry-recipe-desktop-info epantry-hero-story hidden flex-col justify-center bg-[#DCE0CF] px-6 py-8 sm:flex lg:px-9 lg:py-10">
+            <div className="epantry-recipe-desktop-info epantry-hero-story ep-hero-right hidden flex-col bg-[#F7F6F2] sm:flex">
+              <div className="ep-hero-right-heading">
+                <p className="recipe-edition-eyebrow">{dish.cuisine || 'EPANTRY Recipe'}</p>
+                <div className="ep-hero-right-title">
+                  <h1>{dish.name || recipe.title}</h1>
+                  {heroDietaryBadge ? (
+                    <span
+                      role="img"
+                      aria-label={heroDietaryBadge.kind === 'veg' ? 'Vegetarian' : 'Non-vegetarian'}
+                      title={hostListingMode ? `${heroDietaryBadge.label} (Host declared)` : heroDietaryBadge.label}
+                      className={`ep-hero-diet-mark ep-hero-diet-mark--${heroDietaryBadge.kind}`}
+                    >
+                      <span aria-hidden="true" />
+                    </span>
+                  ) : null}
+                </div>
+              </div>
 
-              <p className="recipe-edition-eyebrow">
-                {dish.cuisine || 'EPANTRY Recipe'}
-              </p>
-              <h1 className="text-[36px] font-semibold leading-[1.12] tracking-[-0.04em] text-[#202421] lg:text-[56px] lg:leading-[1.14]">
-                {dish.name || recipe.title}
-              </h1>
-              <RecipeLocalNames origin={recipeDiscovery?.origin} />
-
-              <div className="epantry-hero-description mt-4">
-                <p className="epantry-hero-description-label">About the dish</p>
+              <div className="ep-hero-right-description">
+                <p>About the dish</p>
                 <p>{recipe.description || dish.description || 'Discover its ingredients and cooking story below.'}</p>
               </div>
 
-              <div className="epantry-recipe-metrics mt-7 grid grid-cols-2 gap-x-5 gap-y-4 sm:grid-cols-3">
-                {[
-                  ['Base servings', hostRecipeNotShared ? 'Not shared' : (recipe.baseServings || '—')],
-                  ['Prep time', hostRecipeNotShared ? 'Not shared' : recipeTimeLabels.prep],
-                  ['Cook time', hostRecipeNotShared ? 'Not shared' : recipeTimeLabels.cook],
-                  ['Total time', hostRecipeNotShared ? 'Not shared' : recipeTimeLabels.total],
-                  ['Difficulty', recipe.difficulty || '—'],
-                  ['Cuisine', dish.cuisine || '—'],
-                  ['Course', dish.course || '—'],
-                ].map(([label, value]) => (
-                  <div
-                    key={label}
-                    className="epantry-recipe-metric min-w-0 border-b border-[#DCE0CF] px-0 py-3"
-                  >
-                    <p className="truncate text-[13px] font-semibold uppercase tracking-[0.09em] text-[#173F35]/65">
-                      {label}
-                    </p>
-                    <p className="mt-1.5 truncate text-base font-semibold capitalize text-[#202421]">
-                      {value}
-                    </p>
-                  </div>
-                ))}
+              <div className="ep-hero-right-metrics">
+                <dl className="ep-hero-right-servings">
+                  <dt>Base servings</dt>
+                  <dd>{hostRecipeNotShared ? 'Not shared' : (recipe.baseServings || '—')}</dd>
+                </dl>
+                <dl className="ep-hero-right-metric-row ep-hero-right-time-row">
+                  {[
+                    ['Total time', hostRecipeNotShared ? 'Not shared' : recipeTimeLabels.total],
+                    ['Prep time', hostRecipeNotShared ? 'Not shared' : recipeTimeLabels.prep],
+                    ['Cook time', hostRecipeNotShared ? 'Not shared' : recipeTimeLabels.cook],
+                  ].map(([label, value]) => (
+                    <div key={label}><dt>{label}</dt><dd>{value}</dd></div>
+                  ))}
+                </dl>
+                <dl className="ep-hero-right-metric-row ep-hero-right-profile-row">
+                  {[
+                    ['Course', dish.course || '—'],
+                    ['Difficulty', recipe.difficulty || '—'],
+                    ['Cuisine', dish.cuisine || '—'],
+                  ].map(([label, value]) => (
+                    <div key={label}><dt>{label}</dt><dd>{value}</dd></div>
+                  ))}
+                </dl>
               </div>
+
+              <RecipeHeroFoodFacts
+                key={slug}
+                foodIntelligence={detailsFoodIntelligenceRecord?.recipeVersionId === recipe.id ? detailsFoodIntelligence : null}
+                hostSubmission={hostListingMode ? data?.hostSubmission : null}
+                hostListingMode={hostListingMode}
+              />
 
               {!hostListingMode && <Link
                 to={`/recipes/${dish.slug}/history`}
@@ -6168,6 +6335,9 @@ export default function RecipeDetailPage() {
         <div className="epantry-recipe-workspace mt-8 flex flex-col gap-8">
 
           <section
+            id="recipe-ingredients-section"
+            ref={ingredientsSectionRef}
+            tabIndex={-1}
             className="epantry-recipe-ingredients relative order-1 min-w-0 rounded-[16px] border border-[#DCE0CF] bg-[#F7F6F2] p-4 sm:p-6 lg:flex lg:flex-col"
           >
 
