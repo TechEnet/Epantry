@@ -2,7 +2,7 @@ import { useDetailSeo, seoPath, seoDescription } from '../../seo/pageSeo'
 import { useEffect, useMemo, useState } from 'react'
 import { Link, useParams, useSearchParams } from 'react-router-dom'
 import {
-  ArrowLeft, ArrowRight, ArrowUpRight, BookOpen, ChevronDown, ChevronLeft, ChevronRight,
+  ArrowLeft, ArrowUpRight, BookOpen, ChevronDown, ChevronLeft, ChevronRight,
   Globe2, Leaf, MapPin, Search, ShoppingBag, SlidersHorizontal, Sprout,
 } from 'lucide-react'
 import { getIngredientKnowledge } from '../services/ingredientKnowledge.service'
@@ -261,18 +261,17 @@ export default function IngredientKnowledgePage() {
         .ingredient-atlas-v2 .atlas-featured-dish h3 { font-size: 28px !important; line-height: 1.22 !important; }
 
         @media (max-width: 767px) {
+          .ingredient-atlas-v2 .atlas-title { font-size: clamp(23px, 6vw, 34px) !important; overflow-wrap: anywhere; }
           .ingredient-atlas-v2 .atlas-item h3 { font-size: 16px !important; }
           .ingredient-atlas-v2 .atlas-featured-dish h3 { font-size: 22px !important; }
         }
       `}</style>
       <div className="page-shell max-w-[1400px] pb-10 pt-3 sm:pt-6">
-        <Link
-          to={listingId ? `/explore/host-listings?item=${encodeURIComponent(listingId)}` : '/recipes'}
-          style={{ color: C.ink, WebkitTextFillColor: C.ink }}
-          className="inline-flex min-h-10 items-center gap-2 text-[14px] font-semibold transition hover:underline hover:underline-offset-4"
-        >
-          <ArrowLeft size={17} aria-hidden="true" />{listingId ? 'Back to Host listing' : 'Back to recipes'}
-        </Link>
+        {listingId ? (
+          <Link to={`/explore/host-listings?item=${encodeURIComponent(listingId)}`} style={{ color: C.ink, WebkitTextFillColor: C.ink }} className="inline-flex min-h-10 items-center gap-2 text-[14px] font-semibold transition hover:underline hover:underline-offset-4">
+            <ArrowLeft size={17} aria-hidden="true" />Back to Host listing
+          </Link>
+        ) : null}
 
         {loading ? (
           <div className="mt-6 space-y-5" role="status" aria-label="Loading ingredient information">
@@ -287,17 +286,17 @@ export default function IngredientKnowledgePage() {
         ) : data ? (
           <>
             {/* Warm-neutral editorial hero; keeps the existing real ingredient image and sources. */}
-            <header className="mt-5 overflow-hidden border border-[#D7DDCF] bg-[#F7F6F2] sm:mt-6">
-              <div className={`grid ${ingredient.imageUrl ? 'md:grid-cols-[minmax(0,0.86fr)_minmax(0,1.14fr)]' : ''}`}>
-                <div className="min-w-0 flex flex-col md:order-2">
-                  <div className="border-l-[6px] border-[#C56C42] bg-[#E5E9DF] px-5 py-5 sm:px-8 sm:py-7">
+            <header className="overflow-hidden border border-[#D7DDCF] bg-[#F7F6F2]">
+              <div className={`grid ${ingredient.imageUrl ? 'grid-cols-[minmax(0,1fr)_minmax(96px,30%)] md:grid-cols-[minmax(0,1fr)_minmax(0,32%)]' : ''}`}>
+                <div className="min-w-0 flex flex-col">
+                  <div className={`border-l-[6px] border-[#C56C42] bg-[#E5E9DF] px-4 py-5 sm:px-8 sm:py-7 ${!data.overview && !sources.length ? 'flex flex-1 flex-col justify-center' : ''}`}>
                   <p className="inline-flex items-center gap-2 text-[13px] font-bold text-[#173F35]">
                     <Sprout size={17} aria-hidden="true" />Ingredient Atlas
                   </p>
                   <h1 className="atlas-title mt-2 break-words text-[34px] font-bold leading-[1.08] tracking-[-.045em] text-[#173F35] sm:text-[52px]">{name}</h1>
                   {ingredient.aliases?.length ? <p className="mt-2 text-[14px] leading-5 text-[#394F45]">Also known as {ingredient.aliases.slice(0, 5).join(' · ')}</p> : null}
                   </div>
-                  <div className="flex flex-1 flex-col justify-center px-5 py-5 sm:px-8 sm:py-7">
+                  {data.overview || sources.length ? <div className="flex flex-1 flex-col justify-center px-5 py-5 sm:px-8 sm:py-7">
                   {data.overview ? (
                     <p className="max-w-[76ch] text-[16px] leading-[1.65] text-[#394F45]">{data.overview}</p>
                   ) : null}
@@ -320,12 +319,12 @@ export default function IngredientKnowledgePage() {
                       ))}
                     </div>
                   ) : null}
-                  </div>
+                  </div> : null}
                 </div>
                 {ingredient.imageUrl ? (
-                  <figure className="flex min-w-0 flex-col bg-white md:order-1">
-                    <div className="relative min-h-[210px] flex-1 overflow-hidden bg-white md:min-h-[340px]">
-                      <img src={ingredient.imageUrl} alt={name} className="absolute inset-0 h-full w-full object-contain p-4 sm:p-6" />
+                  <figure className="flex min-w-0 flex-col border-l border-[#D7DDCF] bg-white">
+                    <div className="relative min-h-[140px] flex-1 overflow-hidden bg-white md:min-h-[210px]">
+                      <img src={ingredient.imageUrl} alt={name} className="absolute inset-0 h-full w-full object-contain p-2 sm:p-4" />
                     </div>
                     {((ingredient.imageSource && !/^Approved EPANTRY Host listing$/i.test(ingredient.imageSource.trim())) || ingredient.imageCredit || ingredient.imageCreditUrl) ? (
                     <figcaption className="flex flex-wrap items-center justify-between gap-2 px-4 py-2 text-[13px] leading-5 text-[#394F45]">

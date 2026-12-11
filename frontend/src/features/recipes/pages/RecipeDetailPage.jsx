@@ -19,6 +19,7 @@ import {
 } from 'lucide-react'
 
 import {
+  Fragment,
   useCallback,
   useEffect,
   useMemo,
@@ -382,6 +383,8 @@ function IngredientPackDialog({ request, onFinish }) {
       if (liveRows.some(row => typeof row.deliveryAvailable !== 'boolean')) throw new Error('Delivery service did not return a verified result.')
       setDeliveryRows(Object.fromEntries(liveRows.map(row => [packKey(row), row])))
       setCheckedPin(postalCode)
+      // Extra packs are an ordinary grocery purchase, not a recipe shortage.
+      if (request.extraPurchase) return
       // Do not mistake a failed quantity conversion for an unavailable PIN.
       if (!liveRows.some(row => row.deliveryAvailable && !row.relatedOnly && !isUnmeasuredIngredientPack(row, request.unit))) return
       const outcome = await createRecipeOutcomePlan(request.slug, {
@@ -430,10 +433,11 @@ function IngredientPackDialog({ request, onFinish }) {
   // Unknown weight is not a delivery failure. Purchase the real listed pack
   // through the same direct grocery-cart API, without claiming recipe coverage.
   const manualPack = Boolean(choice && !quoteChoice && (relatedChoice || isUnmeasuredIngredientPack(choice, request.unit)))
-  const manualValid = Boolean(!busy && !adding && manualPack && coverageOk && deliveryChoice && Number.isSafeInteger(count) && count >= deliveryChoice.minimumPackCount && count <= maxCount)
+  const directPack = Boolean(request.extraPurchase || manualPack)
+  const manualValid = Boolean(!busy && !adding && directPack && coverageOk && deliveryChoice && Number.isSafeInteger(count) && count >= deliveryChoice.minimumPackCount && count <= maxCount)
   const selectionMessage = !pinChecked ? '' : !coverageOk ? `Delivery unavailable for this offer at ${checkedPin}.`
     : `Delivery available at ${checkedPin}.`
-  const quantityMessage = !choice ? '' : relatedChoice ? 'Related product. Check the cut or variety before buying; recipe quantity is not confirmed.' : manualPack
+  const quantityMessage = !choice ? '' : request.extraPurchase ? 'Buy extra packs without changing your Living Pantry.' : relatedChoice ? 'Related product. Check the cut or variety before buying; recipe quantity is not confirmed.' : manualPack
     ? `Sold as ${choice.packQuantity} ${choice.packUnit} per pack. Quantity in ${request.unit} is not specified. You can buy the listed packs, but they will not be counted as a confirmed recipe quantity.`
     : quoteChoice ? (count < minCount ? `Select at least ${minCount} packs for this recipe.` : count > maxCount ? `Only ${maxCount} packs can be ordered.` : '')
     : pinChecked && coverageOk ? (suggestedCount > (deliveryChoice?.deliveryMaximumPackCount ?? 0) ? 'Not enough packs for the recipe quantity.' : 'Recipe quantity could not be verified. Check again.') : ''
@@ -558,7 +562,7 @@ function IngredientPackDialog({ request, onFinish }) {
     <div className="ep-pack-shell">
       <header className="ep-pack-head">
         <div className="ep-pack-head-copy"><p>Choose packs</p><h2 id="ingredient-pack-title">{request.name}</h2></div>
-        <div className="ep-pack-need"><span>Recipe needs</span><strong>{quoteChoice?.requirementQuantity??request.quantity} {quoteChoice?.requirementUnit||request.unit}</strong></div>
+        <div className="ep-pack-need"><span>{request.extraPurchase ? 'Recipe quantity' : 'Recipe needs'}</span><strong>{quoteChoice?.requirementQuantity??request.quantity} {quoteChoice?.requirementUnit||request.unit}</strong></div>
         <button className="ep-pack-close" type="button" aria-label="Close pack selection" disabled={adding} onClick={closeDialog}><X size={20}/></button>
       </header>
       <div className="ep-pack-body">
@@ -598,15 +602,15 @@ function IngredientPackDialog({ request, onFinish }) {
             <div className="ep-pack-selection-top"><h3>Pack quantity</h3>
               {choice && <div className="ep-pack-count"><button className="ep-pack-step" type="button" aria-label="Decrease packs" disabled={busy||adding||count<=choice.minimumPackCount} onClick={()=>setCount(v=>v-1)}><Minus size={17}/></button><output aria-live="polite">{count}</output><button className="ep-pack-step" type="button" aria-label="Increase packs" disabled={busy||adding||count>=maxCount} onClick={()=>setCount(v=>v+1)}><Plus size={17}/></button></div>}
             </div>
-            {choice && <p aria-live="polite">Selected: <strong>{formatQuantity(choice.packQuantity*count)} {choice.packUnit}</strong>{quoteChoice ? ` · ${extra===0?'Exact quantity':extra>0?`${extra} ${quoteChoice.requirementUnit} extra`:`${-extra} ${quoteChoice.requirementUnit} still needed`}` : suggestedCount ? ` · ${suggestedCount} packs needed` : ''}</p>}
-            {quantityMessage && <p role="status" className="ep-pack-note">{relatedChoice ? quantityMessage : manualPack?`Pack weight/volume not specified in ${request.unit}. Adds to grocery basket only; recipe quantity remains unconfirmed.`:quantityMessage}</p>}
+            {choice && <p aria-live="polite">Selected: <strong>{formatQuantity(choice.packQuantity*count)} {choice.packUnit}</strong>{quoteChoice ? ` · ${extra===0?'Exact quantity':extra>0?`${extra} ${quoteChoice.requirementUnit} extra`:`${-extra} ${quoteChoice.requirementUnit} still needed`}` : !request.extraPurchase && suggestedCount ? ` · ${suggestedCount} packs needed` : ''}</p>}
+            {quantityMessage && <p role="status" className="ep-pack-note">{request.extraPurchase || relatedChoice ? quantityMessage : manualPack?`Pack weight/volume not specified in ${request.unit}. Adds to grocery basket only; recipe quantity remains unconfirmed.`:quantityMessage}</p>}
           </section>
         </div>
         {error && <p role="alert" style={{color:'#8F3226',padding:10,background:'#F7E6DD',borderRadius:8,margin:0,fontSize:14}}>{error}</p>}
       </div>
       <footer className="ep-pack-footer"><button className="ep-pack-cancel" type="button" disabled={adding} onClick={closeDialog}>Cancel</button>
         {choice && <div className="ep-pack-total" aria-live="polite"><span>Items total</span><strong>{formatMoney({...price,amountMinor:price.amountMinor*count})}</strong></div>}
-        <button type="button" className="ep-pack-btn" disabled={manualPack?!manualValid:!valid} onClick={()=>{if(manualPack){void addManualPack();return}if(valid) onFinish({offerId:quoteChoice.offerId,packId:quoteChoice.packId,productVersionId:quoteChoice.productVersionId,packCount:count,packQuantity:quoteChoice.packQuantity,packUnit:quoteChoice.packUnit,requirementQuantity:quoteChoice.requirementQuantity,requirementUnit:quoteChoice.requirementUnit,unitPrice:quoteChoice.unitPrice,sellerName:quoteChoice.sellerName,productDisplayName:quoteChoice.productDisplayName,imageUrl:deliveryChoice?.imageUrl||choice.imageUrl||'',pincode:checkedPin,suppliedQuantity:supplied})}}>{adding?'Adding...':manualPack?'Add to grocery basket':'Add selected packs'}</button>
+        <button type="button" className="ep-pack-btn" disabled={directPack?!manualValid:!valid} onClick={()=>{if(directPack){void addManualPack();return}if(valid) onFinish({offerId:quoteChoice.offerId,packId:quoteChoice.packId,productVersionId:quoteChoice.productVersionId,packCount:count,packQuantity:quoteChoice.packQuantity,packUnit:quoteChoice.packUnit,requirementQuantity:quoteChoice.requirementQuantity,requirementUnit:quoteChoice.requirementUnit,unitPrice:quoteChoice.unitPrice,sellerName:quoteChoice.sellerName,productDisplayName:quoteChoice.productDisplayName,imageUrl:deliveryChoice?.imageUrl||choice.imageUrl||'',pincode:checkedPin,suppliedQuantity:supplied})}}>{adding?'Adding...':directPack?'Add to grocery basket':'Add selected packs'}</button>
       </footer>
     </div>
   </dialog>
@@ -787,7 +791,7 @@ function getRecipeSheetFacts(foodIntelligence, hostSubmission, hostListingMode) 
       .map(row => ({
         name: recipeDetailLabel(typeof row === 'string' ? row : (row?.key || row?.name || row?.allergenKey || '')),
         status: recipeDetailLabel(typeof row === 'string' ? 'Not declared' :
-          (row?.relationship || row?.status || row?.relationType || row?.value || 'Not declared')),
+          (row?.relationship || row?.status || row?.relationType || row?.value || 'Not declared')).replace(/\bhost[-_\s]+declared\b/gi, 'Declared'),
       })).filter(row => row.name)
     const declaredDiet = String(hostSubmission?.dietary || '').trim().toLowerCase().replace(/[\s-]+/g, '_')
     const dietMap = {
@@ -830,12 +834,10 @@ function RecipeHeroFoodFacts({ description, foodIntelligence, hostSubmission, ho
   const panels = [
     {
       label: 'About the dish',
-      hostDeclared: false,
       content: <p>{description}</p>,
     },
     {
       label: 'Nutrition',
-      hostDeclared: false,
       content: <>
         {nutritionBasis ? <p className="ep-hero-facts-note">{nutritionBasis}</p> : null}
         {nutritionRows.length ? (
@@ -850,7 +852,6 @@ function RecipeHeroFoodFacts({ description, foodIntelligence, hostSubmission, ho
     },
     {
       label: 'Allergens',
-      hostDeclared: hostListingMode && allergenRows.length > 0,
       content: <>
         {allergenStatement ? <p>{allergenStatement}</p> : null}
         {allergenRows.length ? (
@@ -862,7 +863,6 @@ function RecipeHeroFoodFacts({ description, foodIntelligence, hostSubmission, ho
     },
     {
       label: 'Dietary',
-      hostDeclared: hostListingMode && Boolean(dietaryLabel),
       content: dietaryLabel ? <p>{dietaryLabel}</p> : dietaryRows.length ? (
         <dl>{dietaryRows.map((item, index) => (
           <div key={`${item?.ruleKey || item?.key || 'dietary'}-${index}`}>
@@ -876,11 +876,10 @@ function RecipeHeroFoodFacts({ description, foodIntelligence, hostSubmission, ho
 
   return (
     <div className="ep-hero-food-facts" aria-label="Recipe food information">
-      {panels.map(({ label, content, hostDeclared }) => (
+      {panels.map(({ label, content }) => (
         <details key={label}>
           <summary><span>{label}</span><ChevronDown size={18} aria-hidden="true" /></summary>
           <div className="ep-hero-facts-content">
-            {hostDeclared ? <p className="ep-hero-facts-source">Host-declared</p> : null}
             {content}
           </div>
         </details>
@@ -1411,6 +1410,9 @@ export default function RecipeDetailPage() {
     }
   }, [ingredientMatchStorageKey])
   const [resolvedIngredientIds, setResolvedIngredientIds] = useState(() => new Set())
+  // Presentation only: an explicit I-have decision is not a confirmed stock quantity.
+  const [markedHave, setMarkedHave] = useState(() => ({ scope: '', ids: new Set() }))
+  const [pantryGroupScope, setPantryGroupScope] = useState('')
   const [ingredientPackRequest, setIngredientPackRequest] = useState(null)
   const ingredientPackResolve = useRef(null)
   const finishIngredientPack = useCallback((selection) => {
@@ -1780,6 +1782,9 @@ export default function RecipeDetailPage() {
       true &&
     activeMode !==
       'host'
+
+  const haveScope = JSON.stringify([String(user?.id || user?._id || user?.uid || ''), slug])
+  const pantryAvailabilityScope = JSON.stringify([haveScope, servings])
 
   const showCustomerActionControls =
     canUseCustomerFeatures ||
@@ -2177,6 +2182,7 @@ export default function RecipeDetailPage() {
           const supplemented = !hostListingMode && recovered.length
             ? await reconcileHostRecipeIngredientsWithPantry(recovered)
             : null
+          setPantryGroupScope(pantryAvailabilityScope)
           setPantryReconciliation(supplemented
             ? {
                 ...result,
@@ -2210,6 +2216,7 @@ export default function RecipeDetailPage() {
         ingredientRows,
         catalogRecoveredIds,
         confirmedIngredientIds,
+        pantryAvailabilityScope,
       ],
     )
 
@@ -2262,6 +2269,19 @@ export default function RecipeDetailPage() {
       ],
     )
 
+
+  function isIngredientHave(ingredient) {
+    if (!canUseCustomerFeatures) return false
+    const id = getRecipeIngredientCanonicalId(ingredient)
+    if (!id) return false
+    return (markedHave.scope === haveScope && markedHave.ids.has(id)) ||
+      (pantryGroupScope === pantryAvailabilityScope &&
+        getPantryLineStatus(pantryByIngredientId.get(id)) === 'available')
+  }
+
+  const haveIngredientRows = ingredientRows.filter(isIngredientHave)
+  const remainingIngredientRows = ingredientRows.filter(ingredient => !isIngredientHave(ingredient))
+  const orderedIngredientRows = [...haveIngredientRows, ...remainingIngredientRows]
 
   const dish =
     data?.dish ||
@@ -2589,6 +2609,11 @@ export default function RecipeDetailPage() {
 
     try {
       const result = await confirmIHaveThis({ canonicalIngredientId })
+      // Move only after the existing Pantry confirmation succeeds.
+      setMarkedHave(current => ({
+        scope: haveScope,
+        ids: new Set([...(current.scope === haveScope ? current.ids : []), canonicalIngredientId]),
+      }))
 
       setPantrySuccess(
         `${identity.name || 'Ingredient'} confirmed in your Living Pantry. Add a few details now for better planning.`,
@@ -2744,6 +2769,7 @@ export default function RecipeDetailPage() {
 
     if (!canonicalIngredientId || !availableIngredientPacks[canonicalIngredientId]?.length) return false
 
+    const extraPurchase = !hostListingMode && isIngredientHave(ingredient)
     const reconciliationLine = pantryByIngredientId.get(canonicalIngredientId)
     const state = getPantryLineStatus(reconciliationLine)
     const required = Number(reconciliationLine?.requiredQuantity)
@@ -2767,6 +2793,15 @@ export default function RecipeDetailPage() {
         setCartError('This ingredient needs a unique, confirmed recipe quantity before it can be bought.')
         return false
       }
+    } else if (extraPurchase) {
+      // The displayed recipe quantity is only a starting suggestion for extra packs.
+      // The direct marketplace API remains authoritative for stock, delivery and price.
+      quantity = Number(ingredient.displayQuantity)
+      unit = ingredient.displayUnit
+      if (!Number.isFinite(quantity) || quantity <= 0 || !String(unit || '').trim()) {
+        setCartError('The recipe quantity is unavailable for this ingredient.')
+        return false
+      }
     } else if (sameCanonicalIdCount !== 1 || !['missing', 'partial'].includes(state) ||
         !Number.isFinite(required) || !Number.isFinite(available) ||
         !Number.isFinite(quantity) || quantity <= 0 || !String(unit || '').trim()) {
@@ -2780,6 +2815,7 @@ export default function RecipeDetailPage() {
       ingredientPackResolve.current = resolve
       setIngredientPackRequest({ slug, servings, canonicalIngredientId, name, quantity, unit, packs: availableIngredientPacks[canonicalIngredientId],
         savedSelection: shoppingTray.find(item => item.canonicalIngredientId === canonicalIngredientId)?.packSelection,
+        extraPurchase,
         purchaseMode: hostListingMode ? 'full_recipe' : 'missing_only' })
     })
     if (!packSelection) return false
@@ -6295,173 +6331,384 @@ export default function RecipeDetailPage() {
           .epantry-recipe-detail .epantry-cooking-chevron svg { transition: none; }
         }
 
-        /* Recipe chapters: one full-bleed cultural band followed by a warm
-           preparation surface. Keep the ingredient and cooking bodies intact. */
+        /* Recipe provenance + preparation: a compact cultural masthead,
+           followed by stable, full-width disclosures on the page surface. */
         .epantry-recipe-detail .epantry-origin-story,
         .epantry-recipe-detail .epantry-preparation-group {
           --chapter-gutter: clamp(18px, 4vw, 64px);
-          margin: 0 !important;
           width: 100% !important;
-          box-sizing: border-box;
+          margin: 0 !important;
           border: 0 !important;
           border-radius: 0 !important;
           box-shadow: none !important;
+          box-sizing: border-box;
         }
         .epantry-recipe-detail .epantry-origin-story {
-          background: #E8EEE3 !important;
-          padding: clamp(26px, 2.4vw, 36px) var(--chapter-gutter);
+          background: #EDF1E8 !important;
+          padding: 0 !important;
         }
         .epantry-recipe-detail .epantry-origin-layout {
-          grid-template-columns: minmax(0, .9fr) minmax(0, 1.1fr);
-          gap: clamp(20px, 3vw, 48px);
-          align-items: center;
+          grid-template-columns: minmax(0, .72fr) minmax(0, 1.28fr);
+          gap: 0;
+          align-items: stretch;
         }
         .epantry-recipe-detail .epantry-origin-layout--three {
-          grid-template-columns: minmax(0, .9fr) minmax(0, .85fr) minmax(0, 1.25fr);
+          grid-template-columns: minmax(0, .82fr) minmax(0, .97fr) minmax(0, 1.21fr);
         }
         .epantry-recipe-detail .epantry-origin-layout > div {
-          padding: 0; gap: 6px; justify-content: center;
+          padding: clamp(20px, 2vw, 30px) clamp(20px, 2.7vw, 44px);
+          justify-content: center;
+          gap: 5px;
         }
         .epantry-recipe-detail .epantry-origin-layout > div + div::before { content: none; }
-        .epantry-recipe-detail .epantry-origin-lead { background: transparent; }
+        .epantry-recipe-detail .epantry-origin-layout > .epantry-origin-lead {
+          background: transparent;
+          padding-inline-start: var(--chapter-gutter);
+        }
         .epantry-recipe-detail .epantry-origin-story .epantry-story-kicker {
-          font-size: 13px; letter-spacing: .055em; line-height: 1.45; margin: 0 0 3px;
-          color: #8B5035;
+          color: #98553A; font-size: 12px; letter-spacing: .07em;
+          line-height: 1.4; margin: 0 0 4px;
         }
+        .epantry-recipe-detail .epantry-origin-lead .epantry-story-kicker { color: #98553A; }
         .epantry-recipe-detail .epantry-origin-lead h2 {
-          font-size: clamp(26px, 2.35vw, 36px); line-height: 1.16; letter-spacing: -.035em;
-        }
-        .epantry-recipe-detail .epantry-origin-country {
-          border-inline-start: 1px solid #C3D1C0;
-          padding-inline-start: clamp(18px, 2.4vw, 36px) !important;
+          color: #173F35; font-size: clamp(24px, 2.05vw, 32px);
+          line-height: 1.16; letter-spacing: -.035em; margin: 0;
         }
         .epantry-recipe-detail .epantry-origin-country-link {
-          font-size: clamp(23px, 2vw, 30px); line-height: 1.2; gap: 12px;
+          font-size: clamp(22px, 1.85vw, 29px); line-height: 1.2; gap: 10px;
           min-height: 44px;
         }
         .epantry-recipe-detail .epantry-origin-flag {
-          width: 44px; height: 44px; font-size: 24px; background: #F7F6F2;
-          border: 1px solid #CAD7C8;
+          width: 42px; height: 42px; font-size: 23px;
+          background: #FAF8F4; border: 1px solid #D0DACB;
         }
         .epantry-recipe-detail .epantry-origin-note { font-size: 14px; }
+        .epantry-recipe-detail .epantry-origin-layout > .epantry-origin-extra {
+          padding-inline-end: var(--chapter-gutter);
+        }
         .epantry-recipe-detail .epantry-origin-extra h3 {
-          font-size: clamp(19px, 1.65vw, 25px); line-height: 1.3;
+          font-size: clamp(19px, 1.55vw, 24px); line-height: 1.28;
         }
         .epantry-recipe-detail .epantry-origin-extra > p:not(.epantry-story-kicker) {
-          font-size: 15px; line-height: 1.5;
+          font-size: 14px; line-height: 1.5;
         }
         .epantry-recipe-detail .epantry-preparation-group {
           --preparation-gutter: var(--chapter-gutter);
-          padding: 12px var(--chapter-gutter) 18px;
-          background: #F4E6DB !important;
-          gap: 0 !important;
+          padding: 20px var(--chapter-gutter) 24px;
+          background: #F7F6F2 !important;
           display: flex !important;
-          flex-direction: column;
+          flex-direction: column !important;
+          gap: 0 !important;
+          overflow: visible !important;
         }
         .epantry-recipe-detail .epantry-preparation-group > .epantry-prep-disclosure,
         .epantry-recipe-detail .epantry-preparation-group > .epantry-recipe-cooking {
           width: 100%; min-width: 0; margin: 0 !important;
-          border: 0; background: transparent; border-radius: 0;
+          border: 0; border-radius: 0; background: transparent;
         }
-        .epantry-recipe-detail .epantry-preparation-group > .epantry-recipe-cooking {
-          border-top: 1px solid #D9C4B4;
-        }
+        .epantry-recipe-detail .epantry-preparation-group > .epantry-prep-disclosure { border-top: 1px solid #D6DBD0; }
+        .epantry-recipe-detail .epantry-preparation-group > .epantry-recipe-cooking { border-block: 1px solid #D6DBD0; }
         .epantry-recipe-detail .epantry-preparation-group .epantry-cooking-disclosure > .epantry-cooking-summary {
-          min-height: 86px; box-sizing: border-box; padding: 16px 0;
-          background: transparent; gap: 18px; border-radius: 0;
+          position: relative;
+          display: flex;
+          min-height: 78px; box-sizing: border-box;
+          padding: 14px 12px 14px 0;
+          gap: 18px; background: transparent; border: 0; border-radius: 0;
+          transition: background-color .18s ease;
+        }
+        .epantry-recipe-detail .epantry-preparation-group .epantry-cooking-disclosure > .epantry-cooking-summary:hover,
+        .epantry-recipe-detail .epantry-preparation-group .epantry-cooking-disclosure[open] > .epantry-cooking-summary {
+          background: #E8EEE3;
+        }
+        .epantry-recipe-detail .epantry-preparation-group .epantry-cooking-disclosure[open] > .epantry-cooking-summary::after {
+          content: ''; position: absolute; left: 0; top: 14px; bottom: 14px;
+          width: 3px; background: #C86C42; pointer-events: none;
         }
         .epantry-recipe-detail .epantry-preparation-group .epantry-cooking-heading {
-          display: flex; align-items: center; gap: 16px; overflow-wrap: anywhere;
-        }
-        .epantry-recipe-detail .epantry-preparation-group .epantry-cooking-eyebrow {
-          display: inline-flex; align-items: center; gap: 5px; flex: none;
-          width: auto; height: auto; background: transparent; color: #905436;
-          border-radius: 0; font-size: 13px; font-weight: 700;
-          font-variant-numeric: tabular-nums;
+          display: flex; align-items: center; gap: 12px; min-width: 0; overflow-wrap: anywhere;
         }
         .epantry-recipe-detail .epantry-preparation-group .epantry-chapter-icon {
-          width: 42px; height: 42px; flex: 0 0 42px; display: grid; place-items: center;
-          background: #EAD0BD; color: #75472E; border-radius: 8px;
+          display: grid; place-items: center; width: 42px; height: 42px; flex: 0 0 42px;
+          color: #A35A3B; background: transparent; border: 0; border-radius: 0;
+        }
+        .epantry-recipe-detail .epantry-preparation-group .epantry-cooking-eyebrow {
+          display: inline-flex; align-items: center; flex: none; color: #98553A;
+          width: auto; height: auto; background: transparent; border-radius: 0;
+          font-size: 13px; font-weight: 700; font-variant-numeric: tabular-nums;
         }
         .epantry-recipe-detail .epantry-preparation-group .epantry-cooking-title {
-          font-size: clamp(21px, 1.9vw, 28px); font-weight: 700; line-height: 1.28; letter-spacing: -.025em;
-          min-width: 0;
+          color: #173F35; font-size: clamp(20px, 1.75vw, 27px);
+          font-weight: 700; letter-spacing: -.025em; line-height: 1.22;
         }
-        .epantry-recipe-detail .epantry-preparation-group .epantry-cooking-summary-end { gap: 20px; }
+        .epantry-recipe-detail .epantry-preparation-group .epantry-cooking-summary-end { gap: 16px; }
         .epantry-recipe-detail .epantry-preparation-group .epantry-cooking-count {
-          font-size: 15px; color: #655142; font-weight: 600;
+          color: #52675B; font-size: 14px; font-weight: 600;
+          white-space: normal; text-align: right; font-variant-numeric: tabular-nums;
         }
         .epantry-recipe-detail .epantry-preparation-group .epantry-cooking-chevron {
-          width: 40px; height: 40px; border: 0; background: #173F35;
-          color: #FFFFFF; border-radius: 50%;
-          transition: background-color .18s ease;
+          width: 38px; height: 38px; border: 1px solid #B8C9BA;
+          color: #173F35; background: transparent; border-radius: 50%;
+          transition: background-color .18s ease, color .18s ease;
         }
         .epantry-recipe-detail .epantry-preparation-group .epantry-cooking-disclosure > .epantry-cooking-summary:hover .epantry-cooking-chevron,
         .epantry-recipe-detail .epantry-preparation-group .epantry-cooking-disclosure[open] > .epantry-cooking-summary .epantry-cooking-chevron {
-          background: #A35A3B;
+          background: #173F35; color: #FFFFFF; border-color: #173F35;
         }
-        .epantry-recipe-detail .epantry-preparation-group .epantry-cooking-disclosure > .epantry-cooking-summary:hover .epantry-cooking-title { color: #8B5035; }
-        .epantry-recipe-detail .epantry-prep-disclosure:not([open]) > #recipe-ingredients-section {
-          display: none !important;
-        }
+        .epantry-recipe-detail .epantry-preparation-group .epantry-prep-disclosure:not([open]) > #recipe-ingredients-section { display: none !important; }
         .epantry-recipe-detail .epantry-prep-disclosure > #recipe-ingredients-section {
           --prep-gutter: 0px;
-          border-top: 1px solid #D9C4B4 !important;
+          border: 0 !important; border-radius: 0 !important;
+          box-shadow: none !important; background: transparent !important;
+          margin: 0 !important;
         }
         .epantry-recipe-detail .epantry-prep-disclosure > #recipe-ingredients-section > .epantry-pantry-intro {
-          background: #F7F6F2 !important;
-          padding-block: 16px !important;
-          border-bottom-color: #E1E3DA !important;
+          background: transparent !important;
+          padding: 16px 0 12px !important; border: 0 !important;
+          border-radius: 0 !important;
         }
         .epantry-recipe-detail .epantry-prep-disclosure #recipe-ingredients-section .epantry-pantry-subtitle { margin: 0; }
+        .epantry-recipe-detail .epantry-prep-disclosure > #recipe-ingredients-section > .epantry-recipe-ingredients-body {
+          background: transparent !important; border: 0 !important;
+          border-radius: 0 !important; box-shadow: none !important;
+          padding: 10px 0 24px !important;
+        }
+        .epantry-recipe-detail .epantry-prep-disclosure #recipe-ingredients-section .epantry-prep-list-heading > span { display: none; }
+        .epantry-recipe-detail .epantry-prep-disclosure #recipe-ingredients-section .epantry-recipe-ingredients-body > .epantry-recipe-servings {
+          background: #F1E5DC !important; border-radius: 4px !important;
+          margin: 12px 0 0 !important;
+        }
+        .epantry-recipe-detail .epantry-prep-disclosure #recipe-ingredients-section .epantry-prep-scroll {
+          scrollbar-color: #A9B9A9 #F7F6F2;
+        }
+        .epantry-recipe-detail .epantry-prep-disclosure #recipe-ingredients-section .epantry-prep-scroll::-webkit-scrollbar-track { background: #F7F6F2; }
+        .epantry-recipe-detail .epantry-prep-disclosure #recipe-ingredients-section .epantry-prep-scroll::-webkit-scrollbar-thumb { background: #A9B9A9; border-color: #F7F6F2; }
+        .epantry-recipe-detail #recipe-ingredients-section .epantry-recipe-ingredient-list > .epantry-prep-group-heading {
+          display: flex; align-items: center; justify-content: space-between;
+          gap: 12px; margin: 0; padding: 12px 16px;
+          border: 0; border-bottom: 1px solid #D6DBD0;
+          background: #E5E7E1; color: #34463D;
+          font-size: 14px; font-weight: 700; line-height: 1.4;
+        }
+        .epantry-recipe-detail #recipe-ingredients-section .epantry-recipe-ingredient-list > .epantry-prep-group-heading--remaining {
+          background: #F7F6F2; color: #173F35; padding-top: 18px;
+        }
+        .epantry-recipe-detail #recipe-ingredients-section .epantry-prep-group-heading > span:last-child {
+          font-weight: 500; font-variant-numeric: tabular-nums;
+        }
+        .epantry-recipe-detail #recipe-ingredients-section .epantry-recipe-ingredient-list > .epantry-prep-row.epantry-prep-row--have {
+          background: #EBECE8 !important; border-bottom-color: #D6D9D3 !important;
+        }
+        .epantry-recipe-detail #recipe-ingredients-section .epantry-recipe-ingredient-list > .epantry-prep-row.epantry-prep-row--have:hover {
+          background: #E5E7E2 !important;
+        }
+        .epantry-recipe-detail #recipe-ingredients-section .epantry-prep-row--have .epantry-prep-photo img { filter: saturate(.55); }
+        .epantry-recipe-detail #recipe-ingredients-section .epantry-prep-row--have .epantry-prep-have:not(:disabled) {
+          background: #DCE2DA !important; color: #34463D !important; border-color: #BFC9BF !important;
+        }
         .epantry-recipe-detail .epantry-preparation-group .epantry-recipe-cooking { --cooking-gutter: 0px; }
-        .epantry-recipe-detail .epantry-preparation-group .epantry-cooking-body { background: #F7F6F2; padding-inline: 18px; }
+        .epantry-recipe-detail .epantry-preparation-group .epantry-cooking-body {
+          background: transparent; border: 0; padding: 4px 0 14px;
+        }
+        .epantry-recipe-detail .epantry-preparation-group .epantry-cooking-number {
+          background: #F1E5DC; color: #86523A; border-radius: 4px;
+        }
         @media (max-width: 767px) {
-          .epantry-recipe-detail .epantry-origin-story { padding-block: 24px; }
           .epantry-recipe-detail .epantry-origin-layout,
-          .epantry-recipe-detail .epantry-origin-layout--three { grid-template-columns: minmax(0, 1fr); gap: 18px; }
-          .epantry-recipe-detail .epantry-origin-layout > div { padding: 0; gap: 4px; }
-          .epantry-recipe-detail .epantry-origin-country { border-inline-start: 0; border-top: 1px solid #C3D1C0; padding-inline-start: 0 !important; padding-top: 14px !important; }
+          .epantry-recipe-detail .epantry-origin-layout--three { grid-template-columns: minmax(0, 1fr); }
+          .epantry-recipe-detail .epantry-origin-layout > div { padding: 14px var(--chapter-gutter); gap: 4px; }
+          .epantry-recipe-detail .epantry-origin-layout > .epantry-origin-lead { padding-block: 17px; }
+          .epantry-recipe-detail .epantry-origin-layout > .epantry-origin-extra { padding-top: 10px; padding-bottom: 18px; }
           .epantry-recipe-detail .epantry-origin-flag { width: 36px; height: 36px; font-size: 20px; }
-          .epantry-recipe-detail .epantry-preparation-group { padding-block: 8px 12px; }
-          .epantry-recipe-detail .epantry-preparation-group .epantry-cooking-disclosure > .epantry-cooking-summary { min-height: 76px; padding-block: 12px; gap: 8px; }
-          .epantry-recipe-detail .epantry-preparation-group .epantry-cooking-heading { gap: 9px; }
-          .epantry-recipe-detail .epantry-preparation-group .epantry-chapter-icon { width: 34px; height: 34px; flex-basis: 34px; }
+          .epantry-recipe-detail .epantry-preparation-group { padding-block: 16px 20px; }
+          .epantry-recipe-detail .epantry-preparation-group .epantry-cooking-disclosure > .epantry-cooking-summary { min-height: 68px; padding: 12px 4px 12px 0; gap: 8px; }
+          .epantry-recipe-detail .epantry-preparation-group .epantry-cooking-heading { gap: 7px; }
+          .epantry-recipe-detail .epantry-preparation-group .epantry-chapter-icon { width: 30px; height: 34px; flex-basis: 30px; }
           .epantry-recipe-detail .epantry-preparation-group .epantry-cooking-eyebrow { display: none; }
           .epantry-recipe-detail .epantry-preparation-group .epantry-cooking-title { font-size: 18px; }
           .epantry-recipe-detail .epantry-preparation-group .epantry-cooking-summary-end { gap: 8px; }
-          .epantry-recipe-detail .epantry-preparation-group .epantry-cooking-count { font-size: 13px; white-space: normal; text-align: right; max-width: 70px; }
+          .epantry-recipe-detail .epantry-preparation-group .epantry-cooking-count { font-size: 13px; max-width: 76px; }
           .epantry-recipe-detail .epantry-preparation-group .epantry-cooking-chevron { width: 32px; height: 32px; }
-          .epantry-recipe-detail .epantry-preparation-group .epantry-cooking-body { padding-inline: 10px; }
+          .epantry-recipe-detail .epantry-prep-disclosure > #recipe-ingredients-section > .epantry-recipe-ingredients-body { padding-bottom: 18px !important; }
         }
         @media (prefers-reduced-motion: reduce) {
+          .epantry-recipe-detail .epantry-preparation-group .epantry-cooking-summary,
           .epantry-recipe-detail .epantry-preparation-group .epantry-cooking-chevron { transition: none; }
         }
-        @media (min-width: 1024px) {
-          .epantry-recipe-detail .epantry-preparation-group:not(:has(> .epantry-prep-disclosure[open], > .epantry-recipe-cooking > .epantry-cooking-disclosure[open])) {
-            display: grid !important;
-            grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-            column-gap: 0 !important;
-            align-items: stretch;
-            padding-block: 16px;
+      `}</style>
+
+      <style>{`
+        /* Mobile density: keep the existing full-bleed media and approved sections. */
+        @media (max-width: 1023px) {
+          .epantry-recipe-detail .epantry-recipe-photo {
+            height: 90svh !important;
+            min-height: 90svh !important;
+            max-height: 90svh !important;
           }
-          .epantry-recipe-detail .epantry-preparation-group:not(:has(> .epantry-prep-disclosure[open], > .epantry-recipe-cooking > .epantry-cooking-disclosure[open])) > .epantry-recipe-cooking {
-            border-top: 0;
-            border-inline-start: 1px solid #D9C4B4;
-          }
-          .epantry-recipe-detail .epantry-preparation-group:not(:has(> .epantry-prep-disclosure[open], > .epantry-recipe-cooking > .epantry-cooking-disclosure[open])) .epantry-cooking-summary {
-            min-height: 94px;
-            padding-inline: 24px;
-            gap: 12px;
-          }
-          .epantry-recipe-detail .epantry-preparation-group:not(:has(> .epantry-prep-disclosure[open], > .epantry-recipe-cooking > .epantry-cooking-disclosure[open])) > .epantry-prep-disclosure > .epantry-cooking-summary { padding-inline-start: 0; }
-          .epantry-recipe-detail .epantry-preparation-group:not(:has(> .epantry-prep-disclosure[open], > .epantry-recipe-cooking > .epantry-cooking-disclosure[open])) > .epantry-recipe-cooking .epantry-cooking-summary { padding-inline-end: 0; }
-          .epantry-recipe-detail .epantry-preparation-group:not(:has(> .epantry-prep-disclosure[open], > .epantry-recipe-cooking > .epantry-cooking-disclosure[open])) .epantry-cooking-heading { display: grid; grid-template-columns: 42px minmax(0, 1fr); column-gap: 14px; row-gap: 3px; align-items: center; }
-          .epantry-recipe-detail .epantry-preparation-group:not(:has(> .epantry-prep-disclosure[open], > .epantry-recipe-cooking > .epantry-cooking-disclosure[open])) .epantry-chapter-icon { grid-row: span 2; }
-          .epantry-recipe-detail .epantry-preparation-group:not(:has(> .epantry-prep-disclosure[open], > .epantry-recipe-cooking > .epantry-cooking-disclosure[open])) .epantry-cooking-title { font-size: clamp(19px, 1.65vw, 25px); }
-          .epantry-recipe-detail .epantry-preparation-group:not(:has(> .epantry-prep-disclosure[open], > .epantry-recipe-cooking > .epantry-cooking-disclosure[open])) .epantry-cooking-summary-end { gap: 12px; }
-          .epantry-recipe-detail .epantry-preparation-group:not(:has(> .epantry-prep-disclosure[open], > .epantry-recipe-cooking > .epantry-cooking-disclosure[open])) .epantry-cooking-count { white-space: normal; text-align: right; max-width: 112px; }
         }
+        @media (max-width: 639px) {
+          .epantry-recipe-detail .epantry-recipe-mobile-info.epantry-hero-story {
+            padding-block: 18px 20px !important;
+          }
+          .epantry-recipe-detail .epantry-recipe-mobile-info.epantry-hero-story > .recipe-edition-eyebrow {
+            margin-bottom: 9px !important;
+          }
+          .epantry-recipe-detail .epantry-recipe-mobile-info.epantry-hero-story .epantry-recipe-metrics {
+            margin-top: 15px !important;
+          }
+          .epantry-recipe-detail .epantry-recipe-mobile-info.epantry-hero-story .epantry-recipe-metric {
+            padding-block: 10px !important;
+          }
+          .epantry-recipe-detail .epantry-recipe-mobile-info.epantry-hero-story .epantry-recipe-metric p:last-child {
+            margin-top: 4px !important;
+          }
+          .epantry-recipe-detail .epantry-recipe-mobile-info.epantry-hero-story .ep-hero-food-facts {
+            margin-top: 12px;
+            gap: 4px;
+          }
+          .epantry-recipe-detail .epantry-origin-layout > div {
+            padding-block: 10px;
+          }
+          .epantry-recipe-detail .epantry-origin-layout > .epantry-origin-lead {
+            padding-block: 16px 8px;
+          }
+          .epantry-recipe-detail .epantry-origin-layout > .epantry-origin-extra {
+            padding-block: 10px 16px;
+          }
+          .epantry-recipe-detail .epantry-preparation-group {
+            padding-block: 12px 16px;
+          }
+          .epantry-recipe-detail .epantry-preparation-group .epantry-cooking-disclosure > .epantry-cooking-summary {
+            min-height: 58px;
+            padding-block: 9px;
+          }
+          .epantry-recipe-detail .epantry-prep-disclosure > #recipe-ingredients-section > .epantry-pantry-intro {
+            padding-block: 12px 8px !important;
+          }
+          .epantry-recipe-detail .epantry-prep-disclosure > #recipe-ingredients-section > .epantry-recipe-ingredients-body {
+            padding-block: 8px 18px !important;
+          }
+          .epantry-recipe-detail .epantry-recipe-related {
+            margin-top: 0 !important;
+            padding: 0 !important;
+            row-gap: 0 !important;
+          }
+          .epantry-recipe-detail .epantry-recipe-related > section {
+            padding: 22px 16px !important;
+          }
+          .epantry-recipe-detail .epantry-recipe-related > section > div:first-child {
+            margin-bottom: 14px !important;
+          }
+          .epantry-recipe-detail .epantry-recipe-related > section > div:last-child > div > div > a > div:last-child {
+            padding: 10px 10px 12px !important;
+          }
+          .epantry-recipe-detail .epantry-recipe-related > section > div:last-child > div > div > a > div:last-child > div:empty {
+            display: none;
+          }
+          .epantry-recipe-detail .epantry-recipe-related [data-recipe-recommendation-cta] {
+            padding-top: 10px !important;
+          }
+        }
+        /* Mobile origin: compact two-part masthead and full-width regional detail.
+           Keep the existing country link and all origin fields. */
+        @media (max-width: 767px) {
+          .epantry-recipe-detail .epantry-origin-story {
+            background: #EDF1E8 !important;
+          }
+          .epantry-recipe-detail .epantry-origin-layout,
+          .epantry-recipe-detail .epantry-origin-layout--three {
+            grid-template-columns: minmax(0, 1.08fr) minmax(0, 1fr);
+            gap: 0 14px;
+            align-items: start;
+            padding: 18px 16px;
+            box-sizing: border-box;
+          }
+          .epantry-recipe-detail .epantry-origin-layout > div {
+            padding: 0;
+            gap: 4px;
+            min-width: 0;
+            justify-content: flex-start;
+            background: transparent;
+          }
+          .epantry-recipe-detail .epantry-origin-layout > .epantry-origin-lead {
+            padding: 0;
+            gap: 6px;
+          }
+          .epantry-recipe-detail .epantry-origin-story .epantry-story-kicker {
+            font-size: 12.5px;
+            line-height: 1.35;
+            letter-spacing: .04em;
+            margin: 0;
+          }
+          .epantry-recipe-detail .epantry-origin-lead h2 {
+            font-size: clamp(21px, 5.5vw, 24px);
+            line-height: 1.17;
+            letter-spacing: -.035em;
+            text-wrap: balance;
+          }
+          .epantry-recipe-detail .epantry-origin-layout > .epantry-origin-country {
+            border-inline-start: 1px solid #CDD8CA;
+            padding-inline-start: 12px;
+          }
+          .epantry-recipe-detail .epantry-origin-country-link {
+            font-size: 18px;
+            line-height: 1.25;
+            gap: 6px;
+            min-height: 44px;
+            width: 100%;
+          }
+          .epantry-recipe-detail .epantry-origin-flag {
+            width: 30px;
+            height: 30px;
+            font-size: 18px;
+          }
+          .epantry-recipe-detail .epantry-origin-country-link > svg {
+            width: 14px;
+            height: 14px;
+          }
+          .epantry-recipe-detail .epantry-origin-note {
+            font-size: 13px;
+            line-height: 1.4;
+          }
+          .epantry-recipe-detail .epantry-origin-layout > .epantry-origin-extra {
+            grid-column: 1 / -1;
+            margin-top: 14px;
+            padding: 13px 0 0;
+            border-top: 1px solid #CDD8CA;
+            gap: 4px;
+          }
+          .epantry-recipe-detail .epantry-origin-extra h3 {
+            font-size: 18px;
+            line-height: 1.3;
+          }
+          .epantry-recipe-detail .epantry-origin-extra > p:not(.epantry-story-kicker) {
+            font-size: 14px;
+            line-height: 1.45;
+          }
+          .epantry-recipe-detail .epantry-origin-extra > h3 ~ p:last-child {
+            color: #506458;
+          }
+        }
+
+        /* Soft Clay is limited to the expanded preparation content.
+           Original disclosure headers and confirmed pantry rows stay unchanged. */
+        .epantry-recipe-detail .epantry-prep-disclosure[open] > #recipe-ingredients-section,
+        .epantry-recipe-detail .epantry-recipe-cooking > .epantry-cooking-disclosure[open] > .epantry-cooking-body {
+          background-color: #F8EEE8 !important;
+        }
+        .epantry-recipe-detail .epantry-prep-disclosure[open] #recipe-ingredients-section .epantry-recipe-ingredient-list > .epantry-prep-row:not(.epantry-prep-row--have) {
+          background-color: #F8EEE8 !important;
+        }
+        .epantry-recipe-detail .epantry-prep-disclosure[open] #recipe-ingredients-section .epantry-recipe-ingredient-list > .epantry-prep-row:not(.epantry-prep-row--have):hover {
+          background-color: #F3E5DC !important;
+        }
+        .epantry-recipe-detail .epantry-prep-disclosure[open] #recipe-ingredients-section .epantry-recipe-ingredient-list > .epantry-prep-group-heading--remaining {
+          background-color: #F8EEE8;
+        }
+        .epantry-recipe-detail .epantry-prep-disclosure[open] #recipe-ingredients-section .epantry-prep-scroll {
+          scrollbar-color: #A9B9A9 #F8EEE8;
+        }
+        .epantry-recipe-detail .epantry-prep-disclosure[open] #recipe-ingredients-section .epantry-prep-scroll::-webkit-scrollbar-track { background: #F8EEE8; }
+        .epantry-recipe-detail .epantry-prep-disclosure[open] #recipe-ingredients-section .epantry-prep-scroll::-webkit-scrollbar-thumb { border-color: #F8EEE8; }
       `}</style>
 
       <div className="page-shell pb-10 sm:pb-16">
@@ -6638,7 +6885,7 @@ export default function RecipeDetailPage() {
                     <span
                       role="img"
                       aria-label={heroDietaryBadge.kind === 'veg' ? 'Vegetarian' : 'Non-vegetarian'}
-                      title={hostListingMode ? `${heroDietaryBadge.label} (Host declared)` : heroDietaryBadge.label}
+                      title={heroDietaryBadge.label}
                       className={`ep-hero-diet-mark ep-hero-diet-mark--${heroDietaryBadge.kind}`}
                     >
                       <span aria-hidden="true" />
@@ -7119,10 +7366,11 @@ export default function RecipeDetailPage() {
             >
 
               {canUseCustomerFeatures && ingredientAvailabilityError && <div role="alert" className="col-span-full flex flex-wrap items-center gap-2 px-3 py-2 text-sm text-[#8F3226]"><span>{ingredientAvailabilityError}</span><button type="button" className="font-semibold underline" onClick={()=>setIngredientAvailabilityRetry(v=>v+1)}>Retry</button></div>}
-              {ingredientRows.map(
+              {orderedIngredientRows.map(
                 (
-                  ingredient,
+                  ingredient, index,
                 ) => {
+                  const isHave = isIngredientHave(ingredient)
                   const identity =
                     ingredient.ingredient ||
                     {}
@@ -7174,12 +7422,15 @@ export default function RecipeDetailPage() {
                       : 'clay'
 
                   return (
+                    <Fragment key={ingredient.id || `${ingredient.lineNumber}-${ingredient.canonicalIngredientId}`}>
+                      {haveIngredientRows.length > 0 && index === 0 && (
+                        <h4 className="epantry-prep-group-heading"><span>I have</span><span>{haveIngredientRows.length} {haveIngredientRows.length === 1 ? 'item' : 'items'}</span></h4>
+                      )}
+                      {haveIngredientRows.length > 0 && index === haveIngredientRows.length && (
+                        <h4 className="epantry-prep-group-heading epantry-prep-group-heading--remaining"><span>Other ingredients</span><span>{remainingIngredientRows.length} {remainingIngredientRows.length === 1 ? 'item' : 'items'}</span></h4>
+                      )}
                     <div
-                      key={
-                        ingredient.id ||
-                        `${ingredient.lineNumber}-${ingredient.canonicalIngredientId}`
-                      }
-                      className={`epantry-prep-row epantry-prep-row--${prepIndexTone} grid grid-cols-[auto_minmax(0,1fr)] items-start gap-x-2 gap-y-1 bg-white px-2.5 py-1.5 transition hover:bg-[#fffaf1] sm:flex sm:flex-row sm:flex-wrap sm:items-center sm:gap-2 sm:px-3 sm:py-2.5`}
+                      className={`epantry-prep-row ${isHave ? 'epantry-prep-row--have' : ''} epantry-prep-row--${prepIndexTone} grid grid-cols-[auto_minmax(0,1fr)] items-start gap-x-2 gap-y-1 bg-white px-2.5 py-1.5 transition hover:bg-[#fffaf1] sm:flex sm:flex-row sm:flex-wrap sm:items-center sm:gap-2 sm:px-3 sm:py-2.5`}
                     >
 
                       <div className={`epantry-prep-index--${prepIndexTone} grid h-6 w-6 shrink-0 place-items-center rounded-full border text-[13px] font-semibold sm:h-8 sm:w-8 sm:text-[14px]`}>
@@ -7360,6 +7611,7 @@ export default function RecipeDetailPage() {
                           </div>
                         )}
                     </div>
+                    </Fragment>
                   )
                 },
               )}

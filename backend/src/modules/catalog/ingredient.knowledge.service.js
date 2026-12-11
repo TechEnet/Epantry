@@ -8,6 +8,7 @@ import { HostUnifiedListingPacket } from '../hostOperations/hostUnifiedListing.m
 import { publicHostSlug, publicHostListingFilter, publishedHostRecord } from '../hostOperations/hostUnifiedListing.public.js'
 import { Dish, RecipeIngredient, RecipeVersion } from '../recipes/recipe.models.js'
 import { getPublicRecipe } from '../recipes/recipe.public.service.js'
+import { ingredientKey, loadRecipeIngredientIdentities, resolveIngredientIdentity } from '../hostOperations/hostRecipeIngredientIdentity.service.js'
 import { ApiError } from '../../utils/ApiError.js'
 
 const OBJECT_ID = /^[a-f\d]{24}$/i
@@ -230,6 +231,7 @@ async function publishedDishesForIngredient(canonicalIngredientId) {
   const now = new Date()
   const versions = await RecipeVersion.find({
     _id: { $in: ids }, status: 'published', effectiveFrom: { $lte: now },
+    visibility: { $in: ['public', null] },
     $or: [{ effectiveTo: null }, { effectiveTo: { $gt: now } }],
   }).select('_id dishId').sort({ effectiveFrom: -1 }).limit(50).lean()
   if (!versions.length) return []
@@ -245,7 +247,7 @@ async function publishedDishesForIngredient(canonicalIngredientId) {
     if (!dish || used.has(String(dish._id))) continue
     try {
       const published = await getPublicRecipe(dish.slug)
-      if (String(published?.recipe?.id) !== String(version._id)) continue
+      if (String(published?.recipe?.id) !== String(version._id) || published.recipe.seoIndexable === false) continue
       used.add(String(dish._id))
       results.push({ dish: published.dish, recipe: published.recipe, path: `/recipes/${published.dish.slug}` })
       if (results.length === 8) break
@@ -254,59 +256,84 @@ async function publishedDishesForIngredient(canonicalIngredientId) {
   return results
 }
 
-async function approvedHostDishesForIngredient(canonicalId) {
-  if (!canonicalId) return []
-  const listings = (await HostUnifiedListingPacket.find(publicHostListingFilter({
-    $and: [{ $or: [
-      { 'publishedPacket.ingredients.canonicalIngredientId': String(canonicalId) },
-      { publishedPacket: null, 'packet.ingredients.canonicalIngredientId': String(canonicalId) },
-    ] }],
-  })).select('_id title publicSlug type packet publishedPacket publishedType publishedTitle')
-    .sort({ approvedAt: -1 }).limit(25).lean()).map(publishedHostRecord)
-  return listings.filter(row => ['brand_recipe', 'kitchen_recipe', 'prepared_food'].includes(row.type) &&
-    (row.packet?.ingredients || []).some(item => String(item.canonicalIngredientId) === String(canonicalId)) &&
-    (row.type === 'prepared_food' || row.packet?.shareRecipe)).slice(0, 8).map(row => ({
-    id: String(row._id),
-    name: row.title,
-    imageUrl: media(row.packet?.images?.[0]),
-    category: safeWord(row.packet?.category, 60),
-    path: `/recipes/${publicHostSlug(row)}`,
-  }))
+// publicHostListingFilter owns its $and array. Append our identity gate AFTER
+// building it; passing $and as extra silently discards the ingredient filter.
+function scopedHostFilter(conditions) {
+  const query = publicHostListingFilter({})
+  query.$and.push(...conditions)
+  return query
+}
+const escapeRegex = value => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+function identityNames(ingredient) {
+  return [ingredient?.canonicalName, ...(ingredient?.aliases || [])].filter(Boolean)
+}
+function identityPatterns(ingredients) {
+  const words = [...new Set(ingredients.flatMap(identityNames).flatMap(name => ingredientKey(name).split(' ')).filter(word => word.length >= 2))]
+  return words.map(word => new RegExp(`(?:^|[^a-z0-9])${escapeRegex(word)}(?:[^a-z0-9]|$)`, 'i'))
+}
+function approvedFields(conditions) {
+  return { $or: [
+    ...conditions.map(([path, value]) => ({ [`publishedPacket.${path}`]: value })),
+    ...conditions.map(([path, value]) => ({ publishedPacket: null, [`packet.${path}`]: value })),
+  ] }
+}
+const hostProjection = '_id title publicSlug type packet publishedPacket publishedTitle publishedType'
+const recipeTypes = ['brand_recipe', 'kitchen_recipe', 'prepared_food']
+function approvedTypeFilter(types) {
+  return { $or: [
+    { publishedType: { $in: types } },
+    { 'publishedPacket.type': { $in: types } },
+    { publishedPacket: null, type: { $in: types } },
+  ] }
 }
 
-async function approvedHostIngredientImage(canonicalId, listingId, name) {
-  const findPhoto = (records) => {
-    for (const candidate of records) {
-      const record = candidate ? publishedHostRecord(candidate) : null
-      const matched = (record?.packet?.ingredients || []).find(item =>
-        ((canonicalId && String(item.canonicalIngredientId) === String(canonicalId)) ||
-          (!canonicalId && norm(item.name) === norm(name))) && media(item.imageUrl),
-      )
-      if (matched) return media(matched.imageUrl)
-    }
-    return ''
+async function approvedHostMatches(ingredient, listingId, name) {
+  if (!ingredient) {
+    // Preserve the selected shared Host ingredient's own photo when there is
+    // no canonical match. Never infer other recipes/products in this case.
+    if (!OBJECT_ID.test(String(listingId || ''))) return { dishes: [], image: '' }
+    const record = await HostUnifiedListingPacket.findOne(publicHostListingFilter({ _id: listingId })).select(hostProjection).lean()
+    const row = record ? publishedHostRecord(record) : null
+    const image = row?.packet?.shareRecipe === true && recipeTypes.includes(row.type)
+      ? (row.packet.ingredients || []).filter(line => ingredientKey(line.name) === ingredientKey(name)).map(line => media(line.imageUrl)).find(Boolean) || ''
+      : ''
+    return { dishes: [], image }
   }
-
-  if (OBJECT_ID.test(String(listingId || ''))) {
-    const current = await HostUnifiedListingPacket.findOne(publicHostListingFilter({
-      _id: listingId,
-    })).select('packet.ingredients publishedPacket').lean()
-    const selectedPhoto = findPhoto([current])
-    if (selectedPhoto) return selectedPhoto
+  const canonicalId = String(ingredient._id)
+  const patterns = identityPatterns([ingredient])
+  const criteria = [['ingredients.canonicalIngredientId', { $in: [canonicalId, ingredient._id] }]]
+  if (patterns.length) criteria.push(['ingredients.name', { $in: patterns }])
+  const query = scopedHostFilter([
+    approvedTypeFilter(recipeTypes),
+    approvedFields([['shareRecipe', true]]),
+    approvedFields(criteria),
+  ])
+  const records = await HostUnifiedListingPacket.find(query).select(hostProjection).sort({ approvedAt: -1 }).lean()
+  const candidates = records.map(publishedHostRecord).filter(row => recipeTypes.includes(row.type) && row.packet?.shareRecipe === true)
+  // The public Host Recipe Detail resolves legacy lines at read time using
+  // the active canonical catalog. Reuse that resolver instead of assuming
+  // every historical approved packet persisted canonicalIngredientId.
+  const lines = candidates.flatMap(row => row.packet.ingredients || [])
+  const catalog = lines.length ? await loadRecipeIngredientIdentities(lines) : []
+  if (!catalog.some(row => String(row._id) === canonicalId)) catalog.push(ingredient)
+  const matched = candidates.flatMap(row => {
+    const ingredients = (row.packet.ingredients || []).filter(line =>
+      String(resolveIngredientIdentity(line, catalog)?._id || '') === canonicalId)
+    return ingredients.length ? [{ row, ingredients }] : []
+  })
+  const imageOrder = [...matched].sort((a, b) => Number(String(b.row._id) === String(listingId)) - Number(String(a.row._id) === String(listingId)))
+  const photos = imageOrder.flatMap(({ ingredients }) => ingredients)
+  const image = photos.filter(line => line.imageOrigin !== 'catalog').map(line => media(line.imageUrl)).find(Boolean) ||
+    photos.map(line => media(line.imageUrl)).find(Boolean) || ''
+  return {
+    image,
+    dishes: matched.slice(0, 8).map(({ row }) => ({
+      id: String(row._id), name: row.title,
+      imageUrl: (row.packet.images || []).map(media).find(Boolean) || '',
+      category: safeWord(row.packet.category, 60),
+      path: `/recipes/${publicHostSlug(row)}`,
+    })),
   }
-
-  // Recipe Detail opens the Atlas without a Host listingId. Look for an
-  // approved photo from any Host packet linked to the SAME canonical ID.
-  if (canonicalId) {
-    const approved = await HostUnifiedListingPacket.find(publicHostListingFilter({
-      $and: [{ $or: [
-        { 'publishedPacket.ingredients.canonicalIngredientId': String(canonicalId) },
-        { publishedPacket: null, 'packet.ingredients.canonicalIngredientId': String(canonicalId) },
-      ] }],
-    })).select('packet.ingredients publishedPacket').sort({ approvedAt: -1 }).limit(12).lean()
-    return findPhoto(approved)
-  }
-  return ''
 }
 
 // Only evidence-backed catalog places are displayed. Origin is not a
@@ -480,41 +507,43 @@ function uniqueLocations(origin, varieties, ingredientPlace) {
   }).slice(0, 12)
 }
 
+function approvedProductPhoto(packet) {
+  const images = (Array.isArray(packet?.images) ? packet.images : []).map(media).filter(Boolean)
+  const front = (Array.isArray(packet?.imageRoles) ? packet.imageRoles : []).find(item => item.role === 'front_of_pack' && images.includes(media(item.url)))
+  return media(front?.url) || images[0] || ''
+}
+
 async function approvedIngredientProducts(ingredient, varieties) {
   if (!ingredient) return []
-  const linkedIds = [ingredient._id, ...varieties.map(row => row._id)].map(String)
-  // Grocery packets currently use the same approved-host workflow, and may
-  // not carry a canonicalIngredientId for single-ingredient grocery items.
-  // In that case accept ONLY an exact approved listing title match.
-  const exactNames = [ingredient.canonicalName, ...(ingredient.aliases || []),
-    ...varieties.map(row => row.canonicalName)]
-    .map(value => safeWord(value, 140)).filter(value => value.length >= 3)
-    .slice(0, 20)
-  const exactTitle = exactNames.map(value => new RegExp(
-    `^${value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'i',
+  const identities = [ingredient, ...varieties]
+  const linkedIds = identities.flatMap(row => [String(row._id), row._id])
+  const listingIds = identities.map(row => String(row.attributes?.approvedGroceryIdentity?.listingId || '')).filter(id => OBJECT_ID.test(id))
+  const patterns = identityPatterns(identities)
+  const exactNames = new Set(identities.flatMap(identityNames).map(ingredientKey).filter(Boolean))
+  const criteria = [
+    ['canonicalIngredientId', { $in: linkedIds }], ['ingredientId', { $in: linkedIds }],
+  ]
+  if (patterns.length) criteria.push(['title', { $in: patterns }])
+  const branches = approvedFields(criteria).$or
+  if (patterns.length) branches.push({ publishedTitle: { $in: patterns } }, { publishedPacket: null, title: { $in: patterns } })
+  if (listingIds.length) branches.push({ _id: { $in: listingIds } })
+  const records = await HostUnifiedListingPacket.find(scopedHostFilter([
+    approvedTypeFilter(['grocery']), { $or: branches },
+  ])).select(hostProjection).sort({ approvedAt: -1 }).lean()
+  // Candidate names are only a DB narrowing step. Require a direct governed
+  // identity or an exact normalized title/alias (ignoring retail pack size).
+  // A shared category or another ingredient in the same recipe is NOT a match.
+  const ids = new Set(linkedIds.map(String))
+  const rows = records.map(publishedHostRecord).filter(row => row.type === 'grocery' && (
+    ids.has(String(row.packet?.canonicalIngredientId || '')) ||
+    ids.has(String(row.packet?.ingredientId || '')) ||
+    exactNames.has(ingredientKey(row.packet?.title || row.title))
   ))
-  const rows = (await HostUnifiedListingPacket.find(publicHostListingFilter({
-    $and: [{ $or: [
-      { 'publishedPacket.canonicalIngredientId': { $in: linkedIds } },
-      { 'publishedPacket.ingredientId': { $in: linkedIds } },
-      { 'publishedPacket.ingredients.canonicalIngredientId': { $in: linkedIds } },
-      { 'publishedTitle': { $in: exactTitle } },
-      { 'publishedPacket.productFamily': { $in: exactTitle } },
-      { publishedPacket: null, 'packet.canonicalIngredientId': { $in: linkedIds } },
-      { publishedPacket: null, 'packet.ingredientId': { $in: linkedIds } },
-      { publishedPacket: null, 'packet.ingredients.canonicalIngredientId': { $in: linkedIds } },
-      { publishedPacket: null, title: { $in: exactTitle } },
-      { publishedPacket: null, 'packet.productFamily': { $in: exactTitle } },
-    ] }],
-  })).select('_id title publicSlug type packet publishedPacket publishedTitle publishedType')
-    .sort({ approvedAt: -1 }).limit(50).lean()).map(publishedHostRecord)
-    .filter(row => row.type === 'grocery')
   return rows.slice(0, 18).map(row => ({
-    id: String(row._id),
-    name: safeWord(row.title, 180),
+    id: String(row._id), name: safeWord(row.title, 180),
     category: safeWord(row.packet?.grocerySubcategory || row.packet?.category, 80),
     brand: safeWord(row.packet?.brandName, 100),
-    imageUrl: media(row.packet?.images?.[0]),
+    imageUrl: approvedProductPhoto(row.packet),
     path: `/grocery/product/${publicHostSlug(row)}`,
   }))
 }
@@ -540,16 +569,17 @@ export async function getIngredientKnowledge(rawKey, { listingId = '' } = {}) {
     }
     return null
   }
-  const [facts, relatedRecipes, relatedHostDishes, varieties, hostImage] = await Promise.all([
+  const [facts, relatedRecipes, hostMatches, varieties] = await Promise.all([
     lookupFacts(),
     ingredient ? publishedDishesForIngredient(ingredient._id) : Promise.resolve([]),
-    ingredient ? approvedHostDishesForIngredient(ingredient._id) : Promise.resolve([]),
+    approvedHostMatches(ingredient, listingId, name),
     ingredient ? CanonicalIngredient.find({ parentId: ingredient._id, status: 'active' })
-      .select('_id slug canonicalName attributes').sort({ canonicalName: 1 }).limit(24).lean() : Promise.resolve([]),
-    approvedHostIngredientImage(ingredient?._id, listingId, name),
+      .select('_id slug canonicalName aliases attributes').sort({ canonicalName: 1 }).limit(24).lean() : Promise.resolve([]),
   ])
   const origin = facts?.origin || null
   const topProducts = await approvedIngredientProducts(ingredient, varieties)
+  const relatedHostDishes = hostMatches.dishes
+  const hostImage = hostMatches.image || topProducts.find(item => item.imageUrl)?.imageUrl || ''
   const varietyRows = varieties.map(row => {
     const place = verifiedCatalogPlace(row.attributes)
     return {
