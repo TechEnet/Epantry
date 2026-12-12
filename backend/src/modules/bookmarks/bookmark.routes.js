@@ -13,6 +13,7 @@ const router = Router()
 const wrap = fn => (req, res, next) => Promise.resolve(fn(req, res)).catch(next)
 const respond = (res, data) => res.status(200).json({ success: true, data })
 const normalize = value => String(value || '').trim().toLowerCase()
+const grocerySubtitle = value => /^host[\s_-]+grocery$/i.test(String(value || '').trim()) ? 'Grocery' : value
 
 function parseKey(source = {}) {
   const kind = normalize(source.kind)
@@ -50,7 +51,7 @@ async function resolvePublishedItem({ kind, slug }) {
         sourceId: String(item.id || ''),
         title: item.displayName,
         imageUrl: item.image?.url || '',
-        subtitle: item.category?.name || 'Grocery',
+        subtitle: grocerySubtitle(item.category?.name) || 'Grocery',
       }
     } catch (error) { if (error?.statusCode !== 404) throw error }
   }
@@ -82,7 +83,7 @@ async function resolvePublishedItem({ kind, slug }) {
     sourceId: String(listing._id),
     title: listing.title,
     imageUrl: (listing.packet?.images || [])[0] || '',
-    subtitle: kind === 'recipe' ? 'Host recipe' : 'Host grocery',
+    subtitle: kind === 'recipe' ? 'Host recipe' : 'Grocery',
   }
 }
 
@@ -101,7 +102,7 @@ router.get('/', wrap(async (req, res) => {
   const visible = rows.filter(item => item.sourceType !== 'host' || approvedIds.has(item.sourceId))
   return respond(res, { items: visible.map(item => ({
     kind: item.kind, slug: item.slug, title: item.title,
-    imageUrl: item.imageUrl, subtitle: item.subtitle, savedAt: item.createdAt,
+    imageUrl: item.imageUrl, subtitle: item.kind === 'grocery' ? grocerySubtitle(item.subtitle) : item.subtitle, savedAt: item.createdAt,
   })) })
 }))
 

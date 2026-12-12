@@ -487,14 +487,36 @@ export function combineProductAllergenFacts({ catalog = [], seller = [], reviewe
   }
 }
 
+// Suppress only a simple "Contains A, B and C" statement if every named
+// allergen is represented by a matching, non-conflicting Contains row.
+// Keep additional wording (trace warnings, exceptions, unknown aliases, etc.).
+function isRedundantContainsStatement(statement, rows) {
+  const normalize = value => String(value ?? '').trim().toLowerCase().replace(/\s+/g, ' ')
+  const normalizeName = value => {
+    const name = normalize(value)
+    return ['soy', 'soya', 'soya (soy)', 'soy (soya)'].includes(name) ? 'soy' : name
+  }
+  const match = normalize(statement.text).match(/^contains\s+(.+?)\.?$/)
+  if (!match) return false
+  const names = match[1].split(/\s*,\s*(?:and\s+)?|\s+and\s+/).map(normalizeName)
+  if (!names.length || names.some(name => !name)) return false
+  return names.every(name => rows.some(row =>
+    (normalizeName(row.name) === name || normalizeName(row.key) === name) &&
+    row.statuses.length === 1 && normalize(row.statuses[0].status) === 'contains' &&
+    (statement.sources || []).every(source => row.statuses[0].sources.includes(source))
+  ))
+}
+
 export function ProductAllergenDisclosure({ facts = {}, reviewed = [], reviewedStatement = '' }) {
   const { rows, statements } = combineProductAllergenFacts({ ...facts, reviewed,
     statements: [...(facts.statements || []), { text: reviewedStatement, source: 'Reviewed record' }],
   })
+  const compact = facts.compactPresentation === true
+  const visibleStatements = compact ? statements.filter(item => !isRedundantContainsStatement(item, rows)) : statements
   return (
     <div className="ep-allergen-disclosure">
-      {statements.map((item, index) => <div key={index} className="ep-allergen-statement">
-        <p className="font-semibold">{item.sources.includes('Seller') ? 'Seller declaration' : 'Package declaration'}{item.sources.includes('Reviewed record') ? ' · reviewed record' : ''}</p>
+      {visibleStatements.map((item, index) => <div key={index} className="ep-allergen-statement">
+        {!compact && <p className="font-semibold">{item.sources.includes('Seller') ? 'Seller declaration' : 'Package declaration'}{item.sources.includes('Reviewed record') ? ' · reviewed record' : ''}</p>}
         <p className="mt-1 whitespace-pre-wrap">{item.text}</p>
       </div>)}
       {rows.length > 0 && <dl className="ep-allergen-rows">
@@ -503,14 +525,14 @@ export function ProductAllergenDisclosure({ facts = {}, reviewed = [], reviewedS
           <dd className="min-w-0 space-y-1.5">
             {group.statuses.map(entry => <div key={entry.key} className="ep-allergen-status">
               <span className="font-semibold">{titleCase(entry.status)}</span>
-              {(group.statuses.length > 1 || entry.sources.includes('Reviewed record') || entry.sources.includes('Seller')) && <span className="ep-allergen-meta">{entry.sources.join(' · ')}</span>}
+              {(group.statuses.length > 1 || entry.sources.includes('Reviewed record') || (!compact && entry.sources.includes('Seller'))) && <span className="ep-allergen-meta">{entry.sources.join(' · ')}</span>}
               {entry.evidence.length > 0 && <span className="ep-allergen-meta">{entry.evidence.map(titleCase).join(' · ')}</span>}
             </div>)}
           </dd>
         </div>)}
       </dl>}
       {!rows.length && !statements.length && <p className="text-sm text-stone-600">No allergen information available.</p>}
-      <p className="ep-allergen-caution">Check the package label for allergy safety.</p>
+      {!compact && <p className="ep-allergen-caution">Check the package label for allergy safety.</p>}
     </div>
   )
 }
@@ -686,11 +708,14 @@ export default function FoodIntelligencePanel({
             nextTargets,
           )
 
-          return Object.values(
-            nextTargets,
-          ).every(
-            Boolean,
-          )
+          const compactSafety = document.querySelector('[data-product-safety-compact]')
+          if (compactSafety) {
+            return Boolean(nextTargets.allergen && nextTargets.nutrition && (
+              compactSafety.getAttribute('data-product-safety-compact') === 'host' ||
+              (nextTargets.dietary && nextTargets.lineage)
+            ))
+          }
+          return Object.values(nextTargets).every(Boolean)
         }
 
       const allTargetsReady =
@@ -868,8 +893,29 @@ export default function FoodIntelligencePanel({
   ) {
     let productAllergenFacts = null
     try { productAllergenFacts = JSON.parse(productAllergenFactsJson) } catch { /* fallback stays visible */ }
+    const compactDietary = productTargets.dietary?.getAttribute('data-compact-safety') === 'true'
+    const compactLineage = productTargets.lineage?.getAttribute('data-compact-safety') === 'true'
     const dietaryPortal =
-      productTargets.dietary
+      productTargets.dietary && compactDietary
+        ? createPortal(
+            dietary.length ? (
+              <div className="divide-y divide-[#D7DDCF]">
+                {dietary.map((item, index) => (
+                  <div key={item.key || index} className="py-3">
+                    <div className="flex flex-wrap items-start justify-between gap-2 text-[15px]">
+                      <p className="min-w-0 font-semibold text-[#173F35]">{displayName(item, 'Dietary rule')}</p>
+                      <span>{item.status === 'eligible' ? 'Eligible' : item.status === 'not_eligible' ? 'Not eligible' : 'Cannot verify'}</span>
+                    </div>
+                    {item.reason && <p className="mt-1 text-sm text-[#536B64]">{item.reason}</p>}
+                  </div>
+                ))}
+              </div>
+            ) : productTargets.dietary.getAttribute('data-has-declaration') !== 'true' ? (
+              <p className="text-sm text-[#536B64]">No dietary information published.</p>
+            ) : null,
+            productTargets.dietary,
+          )
+        : productTargets.dietary
         ? createPortal(
             <>
               <div className="space-y-3">
@@ -961,7 +1007,17 @@ export default function FoodIntelligencePanel({
         : null
 
     const lineagePortal =
-      productTargets.lineage
+      productTargets.lineage && compactLineage
+        ? createPortal(
+            <div className="text-sm text-[#536B64]">
+              {productTargets.lineage.getAttribute('data-has-listing-source') !== 'true' && Boolean(foodIntelligence?.lineage?.sources?.length) && (
+                <p className="py-2">{Array.from(new Set(foodIntelligence.lineage.sources.map(source => friendlyProductSourceLabel(source?.sourceType)))).join(' · ')}</p>
+              )}
+              <p className="py-2">{customerProductStatusDefinition(verificationStatus).description}</p>
+            </div>,
+            productTargets.lineage,
+          )
+        : productTargets.lineage
         ? createPortal(
             <>
               <div className="space-y-4">

@@ -6,7 +6,7 @@ import {
   ChevronDown,
   Factory,
   Globe2,
-  Images,
+  Info,
   MapPin,
   Minus,
   Package,
@@ -47,7 +47,6 @@ import {
   getCatalogProducts,
 } from "../services/catalog.service";
 
-import { listPublicRecipes } from "../../recipes/services/recipe.service";
 
 import { openAvailabilityNotifyModal } from "../../notifications/components/AvailabilityNotifyModal";
 
@@ -403,41 +402,6 @@ function resolveCountryMeta(value) {
     cuisine: known?.cuisine || "",
     flag,
   };
-}
-
-function countryDescription(countryName) {
-  const country = String(countryName || "").trim();
-
-  if (!country) {
-    return [];
-  }
-
-  return [
-    `${country} has its own regional food traditions, ingredients, and production practices.`,
-    `Foods grown, prepared, or packed there can vary significantly by region and producer.`,
-    `EPANTRY shows the published country-of-origin record and connects other listings from the same country when they are available.`,
-  ];
-}
-
-function recipeCountryCuisine(item) {
-  return String(item?.dish?.cuisine || item?.recipe?.cuisine || "").trim();
-}
-
-function getCountryRecipeName(item) {
-  return item?.dish?.name || item?.recipe?.title || "Recipe";
-}
-
-function getCountryRecipePath(item) {
-  return (
-    item?.path ||
-    `/recipes/${encodeURIComponent(
-      item?.dish?.slug || item?.recipe?.slug || ""
-    )}`
-  );
-}
-
-function getCountryRecipeImage(item) {
-  return item?.dish?.heroImageUrl || item?.recipe?.heroImageUrl || "";
 }
 
 const FLOATING_MARKETPLACE_CART_KEY = "epantry-floating-marketplace-cart";
@@ -1025,13 +989,13 @@ function MarketplaceOffers({ product, onOffersResolved }) {
   }
 
   return (
-    <section className="ep-product-offers min-w-0 rounded-lg border border-[#D7DDCF] bg-white p-3 sm:p-4 max-sm:p-2.5">
-      <div className="flex flex-wrap items-center gap-2 border-b border-[#D7DDCF] pb-2.5 sm:flex-nowrap max-sm:gap-2 max-sm:pb-2">
-        <div className="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-[#D7DDCF] text-[#173F35]">
-          <Store size={21} aria-hidden="true" />
+    <section className="ep-product-offers min-w-0">
+      <div className="ep-delivery-heading flex flex-wrap items-center gap-2 sm:flex-nowrap">
+        <div className="grid h-7 w-7 shrink-0 place-items-center text-[#173F35]">
+          <Store size={19} aria-hidden="true" />
         </div>
         <div className="min-w-0 flex-1">
-          <h2 className="text-[18px] font-bold tracking-[-0.025em] text-[#173F35] sm:text-xl max-sm:leading-tight">
+          <h2 className="ep-delivery-title font-semibold tracking-[-0.025em] text-[#173F35]">
             {fulfillmentType === "pickup" ? "Pickup availability" : "Delivery availability"}
           </h2>
           <p className="mt-0.5 text-sm text-[#202421]/70">
@@ -1075,12 +1039,12 @@ function MarketplaceOffers({ product, onOffersResolved }) {
       {needsManualPin && (
         <form
           onSubmit={handleManualPinCheck}
-          className="space-y-2 pb-2 pt-2.5"
+          className="ep-delivery-form space-y-2"
         >
-          <label htmlFor="product-delivery-pincode" className="block text-xs font-semibold text-stone-700">
+          <label htmlFor="product-delivery-pincode" className="sr-only">
             Delivery PIN
           </label>
-          <div className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_auto]">
+          <div className="ep-delivery-controls grid gap-2">
             <div className="relative min-w-0">
               <MapPin
                 size={16}
@@ -1105,13 +1069,13 @@ function MarketplaceOffers({ product, onOffersResolved }) {
                   setManualDraft(event.target.value.replace(/\D/g, "").slice(0, 6));
                   setPinEntryError("");
                 }}
-                className="focus-ring h-12 w-full rounded-lg border border-[#A9C8C4] bg-white pl-10 pr-3 text-[15px] font-medium text-[#202421] outline-none transition focus:border-[#174E49] focus:ring-2 focus:ring-[#CFE4E1]"
+                className="focus-ring h-11 w-full rounded-lg border border-[#A9C8C4] bg-white pl-10 pr-3 text-[15px] font-medium text-[#202421] outline-none transition focus:border-[#174E49] focus:ring-2 focus:ring-[#CFE4E1]"
                 placeholder="Enter 6-digit pincode"
               />
             </div>
             <button
               type="submit"
-              className="focus-ring inline-flex min-h-12 items-center justify-center gap-2 rounded-lg bg-[#173F35] px-4 py-2 text-[15px] font-semibold text-white transition hover:bg-[#286C62]"
+              className="focus-ring inline-flex min-h-11 items-center justify-center gap-2 rounded-lg bg-[#173F35] px-4 py-2 text-sm font-semibold text-white transition hover:bg-[#286C62]"
             >
               <Search size={15} aria-hidden="true" />
               Check delivery
@@ -1282,167 +1246,6 @@ function productDetailLabel(value) {
     .replace(/\b\w/g, (character) => character.toUpperCase());
 }
 
-function ProductDetailsSheet({ product }) {
-  const scrollAreaRef = useRef(null);
-
-  const nutrients = Array.isArray(product?.nutrition?.nutrients)
-    ? product.nutrition.nutrients
-    : [];
-
-  const allergens = Array.isArray(product?.allergens) ? product.allergens : [];
-
-  const detailRows = [
-    ["Brand", visibleProductBrand(product) || "Not declared"],
-    ["Category", product?.category?.name || "Not declared"],
-    ["Net quantity", formatQuantity(product?.netQuantity)],
-    ["Pack", product?.pack?.name || product?.pack?.type || "Not declared"],
-    [
-      "Barcode",
-      <ProductBarcode
-        key="product-barcode"
-        value={product?.gtin || product?.barcode}
-        compact
-      />,
-    ],
-    ["Country of origin", product?.countryOfOrigin || "Not declared"],
-    ["Manufacturer / supplier", product?.manufacturerName || "Not declared"],
-    [
-      "Serving size",
-      product?.nutrition?.servingSize
-        ? formatQuantity(product.nutrition.servingSize)
-        : "Not declared",
-    ],
-  ];
-
-  return (
-    <div className="flex h-full min-h-0 w-full items-stretch justify-center bg-[#E9EFF5] p-3 sm:p-4">
-      <div className="flex h-full min-h-0 w-full max-w-[760px] flex-col overflow-hidden border border-[#CEDCE5] bg-[#FFFCF8]">
-        <div className="shrink-0 border-b border-[#C9DDD7] bg-[#DDECE6] px-4 py-3 text-[#173F35] sm:px-5 sm:py-3">
-          <p className="text-[12px] font-semibold uppercase tracking-[0.12em] text-[#2D665B]">
-            EPANTRY · Product details sheet
-          </p>
-          <h2 className="mt-1 text-[19px] font-semibold leading-[1.2] sm:text-[25px] sm:leading-[1.22]">
-            {product?.displayName || "Product"}
-          </h2>
-          {!product?.isHostListing && (
-            <p className="mt-1.5 text-[13px] font-medium leading-[1.5] text-[#536D65]">
-              Published listing details · generated from governed product data
-            </p>
-          )}
-        </div>
-
-        <div
-          ref={scrollAreaRef}
-          className="min-h-0 flex-1 overflow-y-auto overscroll-y-contain touch-auto p-4 sm:p-5 [scrollbar-width:thin]"
-        >
-          <dl className="grid gap-x-5 gap-y-3 sm:grid-cols-2">
-            {detailRows.map(([label, value]) => (
-              <div key={label} className="border-b border-stone-100 pb-2">
-                <dt className="text-[13px] font-semibold uppercase tracking-[0.06em] text-stone-500">
-                  {label}
-                </dt>
-                <dd className="mt-1 min-w-0 break-words text-[14px] font-semibold leading-[1.45] text-stone-900">
-                  {value}
-                </dd>
-              </div>
-            ))}
-          </dl>
-
-          <div className="mt-5 border-t border-stone-200 pt-4">
-            <p className="text-[13px] font-semibold uppercase tracking-[0.06em] text-emerald-700">
-              Ingredients
-            </p>
-            <p className="mt-2 text-[14px] font-medium leading-[1.55] text-stone-700">
-              {product?.ingredientDeclarationText ||
-                (product?.ingredients?.length
-                  ? product.ingredients
-                      .map((ingredient) => ingredient?.displayName)
-                      .filter(Boolean)
-                      .join(", ")
-                  : "Not declared")}
-            </p>
-          </div>
-
-          <div className="mt-4 border-t border-stone-200 pt-4">
-            <p className="text-[13px] font-semibold uppercase tracking-[0.06em] text-emerald-700">
-              Allergens
-            </p>
-            <p className="mt-2 text-[14px] font-medium leading-[1.55] text-stone-700">
-              {product?.allergenStatement ||
-                (allergens.length
-                  ? allergens
-                      .map(
-                        (allergen) =>
-                          `${productDetailLabel(
-                            allergen?.allergenKey
-                          )} (${productDetailLabel(allergen?.relationType)})`
-                      )
-                      .join(", ")
-                  : "Not declared")}
-            </p>
-          </div>
-
-          <div className="mt-4 border-t border-stone-200 pt-4">
-            <div className="flex items-center justify-between gap-3">
-              <p className="text-[13px] font-semibold uppercase tracking-[0.06em] text-emerald-700">
-                Nutrition
-              </p>
-              <span className="text-[13px] font-semibold text-stone-500">
-                {product?.nutrition?.basis
-                  ? productDetailLabel(product.nutrition.basis)
-                  : "Declared basis"}
-              </span>
-            </div>
-
-            {nutrients.length ? (
-              <div className="mt-2 grid grid-cols-2 gap-x-5 gap-y-1 sm:grid-cols-3">
-                {nutrients.map((nutrient, index) => (
-                  <div
-                    key={`${nutrient?.nutrientKey || "nutrient"}-${index}`}
-                    className="flex items-center justify-between gap-2 border-b border-stone-100 py-1.5 text-[13px]"
-                  >
-                    <span className="font-bold text-stone-500">
-                      {productDetailLabel(nutrient?.nutrientKey)}
-                    </span>
-                    <span className="font-black text-stone-950">
-                      {nutrient?.amount ?? "—"} {nutrient?.unit || ""}
-                    </span>
-                  </div>
-                ))}
-              </div>
-            ) : (
-              <p className="mt-2 text-[14px] font-medium text-stone-500">
-                Nutrition not declared.
-              </p>
-            )}
-          </div>
-
-          {product?.claims?.length || product?.certifications?.length ? (
-            <div className="mt-4 border-t border-stone-200 pt-4">
-              <p className="text-[13px] font-semibold uppercase tracking-[0.06em] text-emerald-700">
-                Claims & certifications
-              </p>
-              <div className="mt-2 flex flex-wrap gap-2">
-                {[
-                  ...(product?.claims || []),
-                  ...(product?.certifications || []),
-                ].map((item, index) => (
-                  <span
-                    key={`${item?.key || item?.label || "detail"}-${index}`}
-                    className="rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-[13px] font-semibold text-emerald-800"
-                  >
-                    {item?.label || productDetailLabel(item?.key)}
-                  </span>
-                ))}
-              </div>
-            </div>
-          ) : null}
-        </div>
-      </div>
-    </div>
-  );
-}
-
 const PRODUCT_RECOMMENDATION_LIMIT = 5;
 
 const PRODUCT_BROWSE_CATEGORY_RULES = [
@@ -1559,27 +1362,17 @@ function CountryListingCard({ listing }) {
 
   const item = listing?.item || {};
 
-  const path = isRecipe
-    ? getCountryRecipePath(item)
-    : `/grocery/product/${encodeURIComponent(item?.slug || "")}`;
-
-  const title = isRecipe
-    ? getCountryRecipeName(item)
-    : item?.displayName || "Grocery product";
-
-  const imageUrl = isRecipe
-    ? getCountryRecipeImage(item)
-    : item?.image?.url || "";
-
-  const meta = isRecipe
-    ? recipeCountryCuisine(item) || "Recipe"
-    : item?.category?.name || item?.brand?.name || "Grocery";
+  const path = item.path;
+  const title = item.title;
+  const imageUrl = item.imageUrl || "";
+  const rawMeta = String(item.caption || "").trim();
+  const meta = /^(?:host[\s_-]+grocery|grocery)$/i.test(rawMeta) && !isRecipe ? "" : rawMeta;
 
   return (
     <div className="relative min-w-0">
     <Link
       to={path}
-      className="focus-ring group flex min-w-0 items-center gap-3 rounded-2xl border border-stone-200 bg-white p-2.5 shadow-[0_8px_24px_rgba(28,25,23,0.05)] transition hover:-translate-y-0.5 hover:border-emerald-300 hover:shadow-[0_12px_28px_rgba(4,120,87,0.10)] motion-reduce:transform-none"
+      className="focus-ring group flex min-w-0 items-center gap-3 rounded-2xl border border-[#D7DDCF] bg-[#F7F6F2] p-2.5 pr-14 shadow-[0_8px_24px_rgba(28,25,23,0.05)] transition hover:-translate-y-0.5 hover:border-[#C56C42] hover:shadow-[0_12px_28px_rgba(4,120,87,0.10)] motion-reduce:transform-none"
     >
       <div className="grid h-16 w-16 shrink-0 place-items-center overflow-hidden rounded-xl bg-[#f3f6f1]">
         {imageUrl ? (
@@ -1599,27 +1392,29 @@ function CountryListingCard({ listing }) {
       </div>
 
       <div className="min-w-0 flex-1">
-        <div className="flex items-center gap-2">
-          <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-[12px] font-black uppercase tracking-[0.12em] text-emerald-800">
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="rounded-full bg-[#E5E9DF] px-2 py-0.5 text-[12px] font-black uppercase tracking-[0.12em] text-[#173F35]">
             {isRecipe ? "Recipe" : "Grocery"}
           </span>
-          <span className="truncate text-[12px] font-bold text-stone-400">
+          {meta && <span className="min-w-0 truncate text-[12px] font-bold text-[#536B64]">
             {meta}
-          </span>
+          </span>}
         </div>
 
-        <p className="mt-1.5 line-clamp-2 text-xs font-black leading-4 text-stone-900">
+        <p className="mt-1.5 line-clamp-2 text-sm font-semibold leading-5 text-stone-900">
           {title}
         </p>
       </div>
 
       <ArrowRight
         size={15}
-        className="shrink-0 text-stone-300 transition group-hover:translate-x-0.5 group-hover:text-emerald-700"
+        className="absolute bottom-2.5 right-4 shrink-0 text-stone-300 transition group-hover:translate-x-0.5 group-hover:text-emerald-700"
         aria-hidden="true"
       />
     </Link>
-    <BookmarkButton kind={isRecipe ? 'recipe' : 'grocery'} slug={path.split('/').pop()} title={title} className="absolute right-2 top-2" />
+    <div className="absolute right-2 top-2 z-10">
+      <BookmarkButton kind={isRecipe ? 'recipe' : 'grocery'} slug={path.split('/').pop()} title={title} />
+    </div>
     </div>
   );
 }
@@ -1708,6 +1503,8 @@ export default function ProductDetailPage() {
 
   useEffect(() => {
     setActiveProductPhoto(0);
+    mobileHeroGalleryRef.current?.scrollTo({ left: 0, behavior: "auto" });
+    setShowAllImages(false);
     setZoomPreview(null);
   }, [product?.slug]);
 
@@ -1733,10 +1530,14 @@ export default function ProductDetailPage() {
   const [countryListings, setCountryListings] = useState([]);
 
   const [countryListingsLoading, setCountryListingsLoading] = useState(false);
+  const [countryHistory, setCountryHistory] = useState(null);
+  const [countryListingsError, setCountryListingsError] = useState(false);
 
   useEffect(() => {
     setCountryPanelOpen(false);
     setCountryListings([]);
+    setCountryHistory(null);
+    setCountryListingsError(false);
   }, [product?.slug]);
 
   useEffect(() => {
@@ -1778,113 +1579,37 @@ export default function ProductDetailPage() {
 
     async function loadCountryListings() {
       setCountryListingsLoading(true);
-
-      const countryMeta = resolveCountryMeta(origin);
-
+      setCountryListingsError(false);
+      setCountryHistory(null);
+      setCountryListings([]);
       try {
-        const [productsSettled, recipesSettled] = await Promise.allSettled([
-          getCatalogProducts({
-            page: 1,
-            limit: 100,
-          }),
-          listPublicRecipes({
-            page: 1,
-            limit: countryMeta.cuisine ? 18 : 50,
-            ...(countryMeta.cuisine
-              ? {
-                  cuisine: countryMeta.cuisine,
-                }
-              : {}),
-          }),
-        ]);
-
-        if (!active) {
-          return;
-        }
-
-        const currentProductKey = getProductRecommendationKey(product);
-
-        const originKey = normalizeCountryKey(origin);
-
-        const productItems =
-          productsSettled.status === "fulfilled"
-            ? productsSettled.value?.products || []
-            : [];
-
-        const matchingProducts = productItems
-          .filter(
-            (item) =>
-              getProductRecommendationKey(item) !== currentProductKey &&
-              normalizeCountryKey(item?.countryOfOrigin) === originKey
-          )
-          .slice(0, 4)
-          .map((item) => ({
-            type: "product",
-            item,
-          }));
-
-        const recipeItems =
-          recipesSettled.status === "fulfilled"
-            ? recipesSettled.value?.recipes || []
-            : [];
-
-        const cuisineKey = normalizeCountryKey(countryMeta.cuisine);
-
-        const matchingRecipes = recipeItems
-          .filter((item) => {
-            const recipeCuisine = normalizeCountryKey(
-              recipeCountryCuisine(item)
-            );
-
-            if (!recipeCuisine) {
-              return false;
-            }
-
-            if (cuisineKey) {
-              return (
-                recipeCuisine === cuisineKey ||
-                recipeCuisine.includes(cuisineKey) ||
-                cuisineKey.includes(recipeCuisine)
-              );
-            }
-
-            return (
-              recipeCuisine === originKey ||
-              recipeCuisine.includes(originKey) ||
-              originKey.includes(recipeCuisine)
-            );
-          })
-          .slice(0, 4)
-          .map((item) => ({
-            type: "recipe",
-            item,
-          }));
-
+        const response = await apiClient.get(`/public/country-discovery/${encodeURIComponent(origin)}`);
+        if (!active) return;
+        const data = response?.data?.data || response?.data;
+        if (!data?.country?.name || !Array.isArray(data.recipes) || !Array.isArray(data.grocery)) throw new Error("Country data unavailable");
+        setCountryHistory(data.history || null);
+        const seen = new Set();
+        const currentPath = `/grocery/product/${product.slug}`;
+        const currentHostId = String(product.hostSubmission?.id || /^epantry-listing-([a-f0-9]{24})(?:--|$)/i.exec(product.slug || "")?.[1] || "");
+        const validItems = (items, type) => items.filter(item => {
+          const path = String(item?.path || "");
+          const pattern = type === "recipe" ? /^\/recipes\/[^/?#]+$/ : /^\/grocery\/product\/[^/?#]+$/;
+          if (!pattern.test(path) || !item.title || path === currentPath || (type === "product" && currentHostId && (path.toLowerCase().includes(currentHostId.toLowerCase()) || path.toLowerCase().endsWith(`-${currentHostId.toLowerCase().slice(-10)}`))) || seen.has(path)) return false;
+          seen.add(path);
+          return true;
+        }).slice(0, 4).map(item => ({ type, item }));
+        const groceries = validItems(data.grocery, "product");
+        const recipes = validItems(data.recipes, "recipe");
         const combined = [];
-        const maxLength = Math.max(
-          matchingProducts.length,
-          matchingRecipes.length
-        );
-
-        for (let index = 0; index < maxLength; index += 1) {
-          if (matchingProducts[index]) {
-            combined.push(matchingProducts[index]);
-          }
-
-          if (matchingRecipes[index]) {
-            combined.push(matchingRecipes[index]);
-          }
+        for (let i = 0; i < Math.max(groceries.length, recipes.length); i++) {
+          if (groceries[i]) combined.push(groceries[i]);
+          if (recipes[i]) combined.push(recipes[i]);
         }
-
         setCountryListings(combined.slice(0, 6));
       } catch {
-        if (active) {
-          setCountryListings([]);
-        }
+        if (active) setCountryListingsError(true);
       } finally {
-        if (active) {
-          setCountryListingsLoading(false);
-        }
+        if (active) setCountryListingsLoading(false);
       }
     }
 
@@ -2090,30 +1815,17 @@ export default function ProductDetailPage() {
       : []
   ).filter((image) => Boolean(image?.url));
 
-  const productGalleryItems = productImages.length
-    ? [
-        {
-          type: "image",
-
-          image: productImages[0],
-        },
-        {
-          type: "details",
-        },
-        ...productImages.slice(1).map((image) => ({
-          type: "image",
-
-          image,
-        })),
-      ]
-    : [
-        {
-          type: "details",
-        },
-      ];
-
-  const imageCount = productGalleryItems.length;
+  const productGalleryItems = productImages.map(image => ({ type: "image", image }));
+  const imageCount = productImages.length;
   const selectedProductPhoto = productImages[activeProductPhoto] || productImages[0] || null;
+  const selectPhoto = (index) => {
+    if (!imageCount) return;
+    const next = Math.max(0, Math.min(index, imageCount - 1));
+    setActiveProductPhoto(next);
+    setZoomPreview(null);
+    const track = mobileHeroGalleryRef.current;
+    if (track?.clientWidth) track.scrollTo({ left: next * track.clientWidth, behavior: "auto" });
+  };
 
   const hostFacts = product.hostFoodFacts || product.hostSubmission?.foodFacts || null;
   const catalogNutrition = product.nutrition || {};
@@ -2125,11 +1837,11 @@ export default function ProductDetailPage() {
   const extraDeclaredNutrition = !product.isHostListing && hasCatalogNutrition && Boolean(declaredNutrition && (hasDeclaredNutrition || declaredNutrition.basis || declaredNutrition.servingSize));
   const declaredAllergens = hostFacts?.allergens || [];
   const catalogAllergens = product.allergens || [];
-  const factsAllergens = catalogAllergens.length ? catalogAllergens : declaredAllergens;
   const factsIngredients = product.ingredientDeclarationText || hostFacts?.ingredientDeclarationText || "";
   const allergenFacts = {
     catalog: catalogAllergens,
     seller: declaredAllergens,
+    compactPresentation: true,
     statements: [
       { text: product.allergenStatement, source: "Catalog" },
       { text: hostFacts?.allergenStatement, source: "Seller" },
@@ -2140,162 +1852,196 @@ export default function ProductDetailPage() {
   const declaredDietaryLabel = dietaryLabels[dietaryDeclaration] || (dietaryDeclaration && dietaryDeclaration !== "not_declared" ? productDetailLabel(dietaryDeclaration) : "");
   const renderServingSize = value => typeof value === "string" ? value.trim() : value ? formatQuantity(value) : "";
 
-  const hasClaimsOrCertifications =
-    product.claims?.length > 0 || product.certifications?.length > 0;
+  const publishedClaims = (Array.isArray(product.claims) ? product.claims : []).filter(claim =>
+    String(claim?.label || '').trim() || String(claim?.key || '').trim());
+  const publishedCertifications = (Array.isArray(product.certifications) ? product.certifications : []).filter(certification =>
+    String(certification?.label || '').trim() || String(certification?.key || '').trim() || String(certification?.certificateReference || '').trim());
+  const declaredClaimsText = typeof hostFacts?.claimsText === 'string' ? hostFacts.claimsText.trim() : '';
+  const hasClaimsOrCertifications = Boolean(declaredClaimsText || publishedClaims.length || publishedCertifications.length);
 
   const countryMeta = resolveCountryMeta(product.countryOfOrigin);
 
-  const countryCopy = countryDescription(product.countryOfOrigin);
+  const heroDiet = recommendationDietary({ hostSubmission: { dietary: dietaryDeclaration }, dietary: product.dietary });
+  const description = product.description?.trim() !== "Created through governed M14 NPI to M04 catalog handoff." ? product.description : "";
 
   return (
     <main className="ep-product-page min-h-screen bg-[#FDFDFA] text-[#202421] max-sm:min-w-0 max-sm:w-full">
-      <div className="mx-auto w-full max-w-[1480px] px-5 pb-14 pt-0 sm:px-9 lg:px-14 max-sm:min-w-0 max-sm:px-2.5 max-sm:pb-6">
-        <div className="flex items-center justify-between gap-4 border-b border-[#E7E9E4] py-0.5 max-sm:flex-wrap max-sm:gap-x-3 max-sm:gap-y-0 max-sm:py-1">
-          <Link to="/grocery" className="focus-ring inline-flex min-h-11 items-center gap-2 text-sm font-medium text-[#35463B] transition hover:text-[#C86C42] sm:min-h-9">
-            <ArrowLeft size={17} aria-hidden="true" /> Back to Grocery
-          </Link>
-          <div className="flex flex-wrap items-center justify-end gap-4 max-sm:min-w-0 max-sm:gap-x-3 max-sm:gap-y-0">
-            <Link
-              to={`/report-listing?listingUrl=${encodeURIComponent(`/grocery/product/${product.slug}`)}`}
-              className="focus-ring inline-flex min-h-11 items-center text-sm font-semibold text-[#955338] hover:underline sm:min-h-9"
-            >Report listing</Link>
-          <a href="#ep-product-facts" className="focus-ring inline-flex min-h-11 items-center gap-2 text-sm font-medium text-[#35463B] transition hover:text-[#C86C42] sm:min-h-9">
-            Product information <ArrowRight size={16} aria-hidden="true" />
-          </a>
-          </div>
-        </div>
-
-        <section className="ep-product-hero relative grid min-w-0 gap-0 border-b border-[#E2E5DE] lg:min-h-[calc(100svh-120px)] lg:items-stretch lg:grid-cols-[minmax(0,1.07fr)_minmax(0,0.93fr)] max-sm:grid-cols-[minmax(0,1fr)]">
-          <div className="min-w-0 lg:flex lg:min-h-0 lg:flex-col lg:pr-10 xl:pr-16">
-            <div className="relative flex min-h-[390px] flex-col justify-center overflow-hidden bg-[#EEF2EC] sm:min-h-[540px] lg:min-h-0 lg:flex-1 max-sm:min-h-0 max-sm:justify-start max-sm:pb-2">
-              <div className="absolute left-5 top-6 z-10 text-xs font-semibold tracking-[0.08em] text-[#5C6A60] sm:left-8 sm:top-8 max-sm:left-3 max-sm:top-3 max-sm:text-[13px]">
-                {product.category?.name || "EPANTRY grocery"}
-              </div>
-              <div ref={mobileHeroGalleryRef} className="flex snap-x snap-mandatory gap-3 overflow-x-auto overscroll-x-contain px-4 pb-6 pt-16 [scrollbar-width:thin] lg:hidden max-sm:relative max-sm:w-full max-sm:min-w-0 max-sm:gap-0 max-sm:px-0 max-sm:pb-0 max-sm:pt-9 max-sm:[scrollbar-width:none]" aria-label="Swipe product images and details">
-                {productGalleryItems.map((item, index) => (
-                  <div
-                    key={item.type === "details" ? "mobile-product-details-sheet" : `mobile-${item.image?.url}-${index}`}
-                    className="h-[340px] w-[88%] shrink-0 snap-center overflow-hidden border border-[#E4E8E0] bg-[#fffefa] sm:h-[470px] max-sm:h-auto max-sm:aspect-square max-sm:w-full max-sm:min-w-0 max-sm:snap-start"
-                  >
-                    {item.type === "details" ? (
-                      <ProductDetailsSheet product={product} />
-                    ) : (
-                      <img {...publicImageProps(item.image.url, { widths: [480, 720, 960], sizes: "(max-width: 640px) 88vw, 45vw" })} alt={item.image.alt || product.displayName} className="h-full w-full object-contain p-5 max-sm:p-2.5" />
-                    )}
-                  </div>
-                ))}
-              </div>
-              <div
-                className="relative mx-auto hidden h-[575px] w-full items-center justify-center overflow-hidden px-5 pb-7 pt-12 lg:flex lg:h-full lg:min-h-0 xl:px-7"
-                onMouseMove={(event) => {
+      <style>{`
+        .ep-product-hero { display:grid; grid-template-columns:minmax(0,1fr); align-items:start; background:#F7F6F2; }
+        .ep-product-hero .ep-hero-media { min-width:0; background:#EEF2EC; }
+        .ep-product-hero .ep-hero-photo { height:min(100vw,500px); background:#fff; }
+        .ep-product-hero .ep-hero-title { font-size:clamp(26px,3vw,44px) !important; font-weight:600 !important; line-height:1.15 !important; letter-spacing:-.035em; overflow-wrap:anywhere; }
+        .ep-product-hero .ep-hero-information { min-width:0; padding:20px 16px 24px; }
+        .ep-product-hero .ep-hero-disclosures { margin-top:clamp(28px,3vw,42px); }
+        .ep-product-hero .ep-hero-delivery { margin-top:clamp(22px,2.2vw,32px); }
+        .ep-product-hero .ep-product-offers { background:transparent; border:0; border-radius:0; padding:0; }
+        .ep-product-hero .ep-delivery-heading { align-items:flex-start; }
+        .ep-product-hero .ep-delivery-title { font-size:clamp(19px,1.65vw,24px) !important; line-height:1.2 !important; font-weight:600 !important; margin:0; }
+        .ep-product-hero .ep-delivery-form { padding:10px 0 0; }
+        .ep-product-hero .ep-delivery-controls { grid-template-columns:minmax(0,1fr) auto; align-items:start; }
+        .ep-product-hero .ep-hero-disclosure { border-bottom:1px solid #D7DDCF; }
+        .ep-product-hero .ep-hero-disclosure:first-child { border-top:1px solid #D7DDCF; }
+        .ep-product-hero .ep-hero-disclosure > summary { cursor:pointer; list-style:none; display:flex; align-items:center; justify-content:space-between; gap:12px; padding:12px 0; font-size:15px; font-weight:600; color:#173F35; }
+        .ep-product-hero .ep-hero-disclosure > summary::-webkit-details-marker { display:none; }
+        .ep-product-hero .ep-hero-disclosure[open] > summary > svg { transform:rotate(180deg); }
+        .ep-product-hero .ep-hero-disclosure > div { background:#F8EEE8; padding:12px; font-size:14px; line-height:1.55; color:#263D33; overflow-wrap:anywhere; }
+        .ep-product-hero .ep-hero-description > div { padding:16px 18px; }
+        .ep-product-hero .ep-description-copy { margin:0; padding:1px 0 1px 12px; border-left:2px solid #E2CFC3; font-size:15px; line-height:1.7; }
+        .ep-product-hero .ep-ingredient-source { font-weight:600; color:#173F35; margin:0 0 9px; font-size:13px; }
+        .ep-product-hero .ep-ingredient-declaration + .ep-ingredient-declaration { margin-top:12px; }
+        .ep-product-hero .ep-ingredient-items { list-style:none; padding:0; margin:0; }
+        .ep-product-hero .ep-ingredient-item { display:grid; grid-template-columns:32px minmax(0,1fr); gap:10px; align-items:start; padding:8px 0; border-bottom:1px solid #E2CFC3; }
+        .ep-product-hero .ep-ingredient-item:last-child { border-bottom:0; }
+        .ep-product-hero .ep-ingredient-index { color:#98553A; font-size:12px; font-weight:600; font-variant-numeric:tabular-nums; line-height:1.8; border-right:1px solid #E2CFC3; }
+        .ep-product-hero .ep-ingredient-text { font-size:14px; line-height:1.55; min-width:0; }
+        .ep-product-hero .ep-ingredient-count { margin-left:8px; }
+        .ep-product-hero .ep-nutrition-caption { font-size:13px; font-weight:600; margin-bottom:5px; }
+        .ep-product-hero .ep-nutrition-table + .ep-nutrition-table { margin-top:12px; }
+        .ep-product-hero .ep-nutrition-basis { padding-bottom:8px; }
+        .ep-product-hero .ep-nutrition-rows > div { padding:7px 0; }
+        .ep-product-hero .ep-nutrition-rows dd { max-width:55%; flex-shrink:1; text-align:right; overflow-wrap:anywhere; }
+        .ep-product-hero .ep-allergen-unified:not(:empty) + .ep-allergen-fallback { display:none; }
+        .ep-product-hero .ep-allergen-disclosure { display:grid; gap:8px; }
+        .ep-product-hero .ep-allergen-rows { width:min(100%,420px); margin:0 auto; }
+        .ep-product-hero .ep-allergen-row { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); align-items:center; gap:12px; text-align:center; padding:10px 0; border-bottom:1px solid #E2CFC3; }
+        .ep-product-hero .ep-allergen-row:last-child { border-bottom:0; }
+        .ep-product-hero .ep-allergen-status { display:flex; flex-direction:column; align-items:center; gap:2px; }
+        .ep-product-hero .ep-allergen-statement { line-height:1.55; }
+        @media(max-width:420px) {
+          .ep-product-hero .ep-delivery-controls { grid-template-columns:minmax(0,1fr); }
+          .ep-product-hero .ep-hero-description > div { padding:12px; }
+        }
+        .ep-product-hero .ep-allergen-meta,.ep-product-hero .ep-allergen-caution { font-size:13px; color:#53635A; }
+        .ep-product-hero .ep-report-summary::-webkit-details-marker { display:none; }
+        @media(min-width:1024px) {
+          /* Fill the first screen below the existing 70px navbar + 1px border.
+             Minimum height keeps expanded facts and delivery results in normal page flow. */
+          .ep-product-hero {
+            --ep-product-fold: calc(100svh - 71px);
+            grid-template-columns:minmax(0,1fr) minmax(0,1fr);
+            min-height:var(--ep-product-fold);
+          }
+          .ep-product-hero .ep-hero-media {
+            display:flex;
+            flex-direction:column;
+            min-height:calc(var(--ep-product-fold) - 1px);
+          }
+          .ep-product-hero .ep-hero-photo { aspect-ratio:auto; height:clamp(340px,73svh,610px); flex:1 0 auto; }
+          .ep-product-hero .ep-hero-information {
+            display:flex;
+            flex-direction:column;
+            min-height:calc(var(--ep-product-fold) - 1px);
+            padding:28px clamp(24px,4vw,64px) 28px;
+          }
+          .ep-product-hero .ep-hero-information > button { align-self:flex-start; }
+          .ep-product-hero .ep-hero-disclosures {
+            margin-top:auto;
+            padding-top:clamp(28px,3vw,42px);
+          }
+        }
+      `}</style>
+      <section className="ep-product-hero relative min-w-0 border-b border-[#E2E5DE]">
+        <div className="ep-hero-media">
+          <div className="ep-hero-photo relative overflow-hidden">
+            {imageCount > 0 ? (
+              <>
+                <div ref={mobileHeroGalleryRef} onScroll={(event) => {
+                  const track = event.currentTarget;
+                  if (track.clientWidth) setActiveProductPhoto(Math.max(0, Math.min(imageCount - 1, Math.round(track.scrollLeft / track.clientWidth))));
+                }} className="flex h-full w-full snap-x snap-mandatory overflow-x-auto overscroll-x-contain [scrollbar-width:none] lg:hidden [&::-webkit-scrollbar]:hidden" aria-label="Swipe product images">
+                  {productImages.map((image, index) => <div key={`${image.url}-${index}`} className="h-full w-full shrink-0 snap-start"><img {...publicImageProps(image.url, { widths: [480,720,960], sizes: "100vw" })} alt={image.alt || product.displayName} className="h-full w-full object-contain" /></div>)}
+                </div>
+                <div className="hidden h-full w-full items-center justify-center lg:flex" onMouseMove={(event) => {
                   if (!selectedProductPhoto?.url) return;
                   const bounds = event.currentTarget.getBoundingClientRect();
                   const x = Math.max(0, Math.min(100, ((event.clientX - bounds.left) / bounds.width) * 100));
                   const y = Math.max(0, Math.min(100, ((event.clientY - bounds.top) / bounds.height) * 100));
                   setZoomPreview({ url: selectedProductPhoto.url, alt: selectedProductPhoto.alt || product.displayName, x, y });
-                }}
-                onMouseLeave={() => setZoomPreview(null)}
-              >
-                {selectedProductPhoto?.url ? (
-                  <img {...publicImageProps(selectedProductPhoto.url, { widths: [640, 960, 1280], sizes: "(max-width: 1280px) 52vw, 48vw", priority: true })} alt={selectedProductPhoto.alt || product.displayName} className="h-full w-full object-contain drop-shadow-[0_15px_25px_rgba(20,54,42,0.10)] transition-opacity duration-300" />
-                ) : (
-                  <span className="flex flex-col items-center gap-3 text-[#849187]"><Package size={72} strokeWidth={1.1} aria-hidden="true" /><span className="text-sm">Product image not available</span></span>
-                )}
+                }} onMouseLeave={() => setZoomPreview(null)}>
+                  <img {...publicImageProps(selectedProductPhoto.url, { widths: [640,960,1280], sizes: "50vw", priority:true })} alt={selectedProductPhoto.alt || product.displayName} className="h-full w-full object-contain" />
+                </div>
+                {imageCount > 1 && <>
+                  <button type="button" onClick={() => selectPhoto(activeProductPhoto - 1)} disabled={activeProductPhoto === 0} aria-label="Previous product image" className="focus-ring absolute left-3 top-1/2 z-10 grid size-10 -translate-y-1/2 place-items-center rounded-full border border-[#D7DDCF] bg-white/95 text-[#173F35] disabled:opacity-30"><ArrowLeft size={18} /></button>
+                  <button type="button" onClick={() => selectPhoto(activeProductPhoto + 1)} disabled={activeProductPhoto >= imageCount - 1} aria-label="Next product image" className="focus-ring absolute right-3 top-1/2 z-10 grid size-10 -translate-y-1/2 place-items-center rounded-full border border-[#D7DDCF] bg-white/95 text-[#173F35] disabled:opacity-30"><ArrowRight size={18} /></button>
+                </>}
+                <span className="pointer-events-none absolute bottom-3 left-3 rounded-full bg-[#F7F6F2] px-3 py-1 text-xs font-semibold text-[#173F35]">{Math.min(activeProductPhoto + 1,imageCount)} / {imageCount}</span>
+                <button type="button" onClick={() => { setZoomPreview(null); setShowAllImages(true); }} className="focus-ring absolute bottom-3 right-3 z-10 inline-flex min-h-10 items-center gap-2 rounded-full border border-[#D7DDCF] bg-[#F7F6F2] px-3 text-sm font-semibold text-[#173F35]"><ZoomIn size={16} /> View gallery</button>
+              </>
+            ) : <div className="grid h-full place-content-center justify-items-center gap-2 text-[#536B64]"><Package size={48} /><span>Product image not available</span></div>}
+          </div>
+          {imageCount > 1 && <div className="flex items-center gap-2 overflow-x-auto px-3 py-2" role="group" aria-label="Select product photos">
+            {productImages.map((image,index) => <button key={`${image.url}-${index}`} type="button" onClick={() => selectPhoto(index)} aria-pressed={index === activeProductPhoto} aria-label={`Show product photo ${index+1}`} className={`focus-ring size-14 shrink-0 overflow-hidden rounded-md border bg-white ${index===activeProductPhoto ? "border-[#C56C42] ring-1 ring-[#C56C42]" : "border-[#D7DDCF]"}`}><img {...publicImageProps(image.url,{ widths:[160,320],sizes:"56px" })} alt={image.alt || product.displayName} className="h-full w-full object-contain" /></button>)}
+          </div>}
+        </div>
+        <div className="ep-hero-information">
+          <div className="flex items-center justify-between gap-3">
+            <div className="flex min-w-0 items-center gap-2 text-sm font-medium text-[#173F35]"><span className="h-[2px] w-6 shrink-0 bg-[#C56C42]" aria-hidden="true" />{visibleProductBrand(product) || "EPANTRY grocery"}</div>
+            <details className="relative shrink-0" onKeyDown={(event) => { if(event.key === "Escape") { event.currentTarget.open = false; event.currentTarget.querySelector("summary")?.focus(); } }}>
+              <summary aria-label="Product listing information" className="ep-report-summary focus-ring grid size-7 cursor-pointer list-none place-items-center rounded-full text-[#536B64] hover:bg-[#E4EBDF]"><Info size={17} strokeWidth={1.5} /></summary>
+              <div className="absolute right-0 top-full z-40 mt-2 w-[min(240px,calc(100vw-40px))] border border-[#D7DDCF] bg-[#F8EEE8] p-4 text-sm leading-5 text-[#263D33] shadow-lg">
+                <p className="font-semibold text-[#173F35]">Notice an issue?</p>
+                <p className="mt-2">If the product information, images or listing details appear incorrect, please let us know so our team can review them.</p>
+                <Link to={`/report-listing?listingUrl=${encodeURIComponent(`/grocery/product/${product.slug}`)}`} className="focus-ring mt-3 inline-flex items-center gap-1 font-semibold text-[#98553A] underline underline-offset-4">Report listing <ArrowRight size={14} /></Link>
               </div>
-              {productImages.length > 1 && (
-                <span className="pointer-events-none absolute bottom-7 left-7 z-10 hidden rounded-full border border-[#D2DED4] bg-white/90 px-3 py-1.5 text-[13px] font-semibold text-[#173F35] lg:block">
-                  {String(Math.min(activeProductPhoto, productImages.length - 1) + 1).padStart(2, "0")} / {String(productImages.length).padStart(2, "0")}
-                </span>
-              )}
-              <button type="button" onClick={() => setShowAllImages(true)} className="focus-ring absolute bottom-5 right-5 z-10 inline-flex min-h-11 items-center gap-2 rounded-full border border-[#D8DED4] bg-white/95 px-4 text-sm font-semibold text-[#173F35] transition hover:border-[#173F35] sm:bottom-8 sm:right-8 max-sm:static max-sm:mr-2 max-sm:mt-2 max-sm:self-end">
-                <ZoomIn size={17} aria-hidden="true" /> View gallery
-              </button>
-            </div>
-            <div className="flex items-center gap-2.5 overflow-x-auto border-b border-[#DDE6DB] py-3 sm:gap-3 sm:py-4 lg:h-[108px] lg:flex-none lg:py-2 max-sm:min-w-0 max-sm:gap-2 max-sm:px-1 max-sm:py-2.5 max-sm:[scrollbar-width:thin]" role="group" aria-label="Select product photos or open the product information gallery">
-              {productGalleryItems.map((item, index) => (
-                <button
-                  key={item.type === "details" ? "product-facts-gallery-tile" : `product-tile-${item.image?.url}-${index}`}
-                  type="button"
-                  onClick={() => {
-                    if (item.type === "details") {
-                      setShowAllImages(true);
-                    } else {
-                      // ProductGalleryItems has one details tile at index 1.
-                      setActiveProductPhoto(index === 0 ? 0 : index - 1);
-                      setZoomPreview(null);
-                      const mobileTrack = mobileHeroGalleryRef.current;
-                      const mobileSlide = mobileTrack?.children[index];
-                      if (mobileTrack && mobileSlide && window.innerWidth < 1024) {
-                        mobileTrack.scrollTo({
-                          left: mobileSlide.offsetLeft - mobileTrack.offsetLeft,
-                          behavior: "smooth",
-                        });
-                      }
-                    }
-                  }}
-                  aria-pressed={item.type === "image" ? (index === 0 ? 0 : index - 1) === activeProductPhoto : undefined}
-                  className={`focus-ring flex h-[75px] w-[75px] shrink-0 items-center justify-center overflow-hidden rounded-[10px] border bg-[#FFFEFA] text-[#173F35] transition hover:border-[#173F35] sm:h-[88px] sm:w-[88px] max-sm:h-[60px] max-sm:w-[60px] ${item.type === "image" && (index === 0 ? 0 : index - 1) === activeProductPhoto ? "border-[#C86C42] ring-2 ring-[#C86C42]/30" : "border-[#DBDFD7]"}`}
-                  aria-label={item.type === "details" ? "Open full product information sheet" : `Show ${item.image?.alt || "product photograph"}`}
-                >
-                  {item.type === "details" ? (
-                    <div className="flex h-full w-full flex-col overflow-hidden bg-[#FFFCF7] text-left" aria-hidden="true">
-                      <div className="bg-[#DDECE6] px-2 py-1.5 text-[8px] font-semibold tracking-wide text-[#174E49]">EPANTRY</div>
-                      <div className="flex flex-1 flex-col justify-center gap-1 px-2.5">
-                        <span className="line-clamp-2 text-[9px] font-semibold leading-tight text-[#173F35]">{product.displayName}</span>
-                        <span className="h-px bg-[#D6DDD5]" />
-                        <span className="text-[8px] text-[#617269]">{visibleProductBrand(product) || "Product"}</span>
-                        <span className="h-px bg-[#D6DDD5]" />
-                        <span className="text-[8px] text-[#617269]">{formatQuantity(product.netQuantity)}</span>
-                      </div>
-                    </div>
-                  ) : (
-                    <img {...publicImageProps(item.image.url, { widths: [160, 320], sizes: "88px" })} alt={item.image.alt || product.displayName} className="h-full w-full object-contain p-1.5" />
+            </details>
+          </div>
+          <div className="mt-3 flex items-start gap-3">
+            <h1 className="ep-hero-title min-w-0 flex-1 text-[#173F35]">{product.displayName}</h1>
+            {heroDiet && <span role="img" aria-label={heroDiet === "veg" ? "Vegetarian" : "Non-vegetarian"} className="mt-1 grid size-6 shrink-0 place-items-center border-2 bg-white" style={{borderColor:heroDiet === "veg" ? "#16803D" : "#8B3F27"}}>{heroDiet === "veg" ? <span className="size-3 rounded-full bg-[#16803D]" /> : <span className="h-0 w-0 border-x-[6px] border-b-[10px] border-x-transparent border-b-[#8B3F27]" />}</span>}
+          </div>
+          {product.variant?.name && product.variant.name !== product.displayName && <p className="mt-2 text-base font-medium text-[#536B64]">{product.variant.name}</p>}
+          {product.countryOfOrigin && <button type="button" onClick={() => setCountryPanelOpen(true)} className="focus-ring mt-4 inline-flex items-center gap-2 text-sm font-medium text-[#173F35] hover:underline underline-offset-4"><span aria-hidden="true">{countryMeta.flag}</span> Origin: {product.countryOfOrigin} <ArrowRight size={15} /></button>}
+          <div className="ep-hero-disclosures">
+            <details className="ep-hero-disclosure ep-hero-description"><summary className="focus-ring">Product description <ChevronDown size={16} aria-hidden="true" /></summary><div>
+<p className="ep-description-copy whitespace-pre-line">{description || "No product description available."}</p>
+            </div></details>
+            <details className="ep-hero-disclosure"><summary className="focus-ring">Ingredients <ChevronDown size={16} aria-hidden="true" /></summary><div>
+<div className="ep-ingredient-content">
+                  {factsIngredients && (
+                    <IngredientDeclarationList
+                      title={product.isHostListing || (!product.ingredientDeclarationText && hostFacts?.ingredientDeclarationText) ? "Seller declaration" : "Ingredient declaration"}
+                      value={factsIngredients}
+                    />
                   )}
-                </button>
-              ))}
-            </div>
-          </div>
 
-          <div className="min-w-0 px-1 pb-10 pt-9 sm:px-4 sm:pt-14 lg:pb-4 lg:pl-8 lg:pt-6 xl:pl-14 xl:pt-8 max-sm:px-1 max-sm:pb-5 max-sm:pt-4">
-            <div className="flex flex-wrap items-center gap-3 text-sm font-medium text-[#173F35]">
-              <span className="h-[2px] w-7 bg-[#C86C42]" aria-hidden="true" />
-              {visibleProductBrand(product) || "EPANTRY grocery"}
-            </div>
-            <h1 className="mt-5 max-w-[650px] break-words text-[38px] font-medium leading-[1.09] tracking-[-0.055em] text-[#202421] sm:text-[50px] xl:text-[clamp(44px,4.4vw,66px)] max-sm:mt-2 max-sm:text-[30px] max-sm:leading-[1.15] max-sm:[overflow-wrap:anywhere]">
-              {product.displayName}
-            </h1>
-            {product.variant?.name && product.variant.name !== product.displayName && (
-              <p className="mt-2 text-xl font-medium text-[#6E806B] sm:text-2xl">{product.variant.name}</p>
-            )}
-            <div className="mt-7 flex flex-wrap items-center gap-x-3 gap-y-2 border-y border-[#E0E6DF] py-4 max-sm:mt-3 max-sm:gap-y-1 max-sm:py-2.5">
-              {product.category?.name && (
-                <span className="text-[14px] font-medium text-[#34685C]">{product.category.name}</span>
-              )}
-              {product.category?.name && <span className="h-1 w-1 rounded-full bg-[#9CAEA5]" aria-hidden="true" />}
-              <span className="text-[16px] font-semibold text-[#202421]">{formatQuantity(product.netQuantity)}</span>
-              {product.pack?.name &&
-                product.pack.name !== product.displayName &&
-                String(product.pack.name).replace(/\s+/g, "").toLowerCase() !==
-                  String(formatQuantity(product.netQuantity)).replace(/\s+/g, "").toLowerCase() && (
-                  <span className="text-[14px] font-medium text-[#637267]">{product.pack.name}</span>
-                )}
-            </div>
-            {product.description && product.description.trim() !== "Created through governed M14 NPI to M04 catalog handoff." && <p className="mt-5 max-w-xl whitespace-pre-line text-[15px] leading-[1.75] text-[#495149] sm:text-base max-sm:mt-3 max-sm:leading-6">{product.description}</p>}
-            {(!product.description || product.description.trim() === "Created through governed M14 NPI to M04 catalog handoff.") && product.ingredientDeclarationText && (
-              <p className="mt-5 max-w-xl text-[15px] leading-[1.75] text-[#495149] sm:text-base max-sm:mt-3 max-sm:leading-6">{product.ingredientDeclarationText}</p>
-            )}
-            {product.countryOfOrigin && (
-              <button type="button" onClick={() => setCountryPanelOpen(true)} className="focus-ring mt-7 inline-flex items-center gap-2 border-b border-[#C2CDC2] pb-2 text-sm font-medium text-[#173F35] transition hover:border-[#173F35] max-sm:mt-3 max-sm:max-w-full">
-                <span aria-hidden="true">{countryMeta.flag}</span> Origin: {product.countryOfOrigin} <ArrowRight size={15} aria-hidden="true" />
-              </button>
-            )}
-            <div className="mt-5 sm:mt-6">
-              <MarketplaceOffers key={product.slug} product={product} />
-            </div>
-            <a href="#ep-product-facts" className="focus-ring mt-8 inline-flex min-h-11 items-center gap-3 border-b border-[#173F35] text-sm font-semibold text-[#173F35] transition hover:text-[#C86C42] max-sm:mt-3">
-              See complete product details <ArrowRight size={17} aria-hidden="true" />
-            </a>
+                  {hostFacts?.ingredientDeclarationText && product.ingredientDeclarationText && hostFacts.ingredientDeclarationText !== product.ingredientDeclarationText && (
+                    <IngredientDeclarationList title="Seller-declared ingredients" value={hostFacts.ingredientDeclarationText} />
+                  )}
+                  {product.ingredients?.length > 0 ? (
+                    <div className="ep-ingredient-declaration">
+                      <p className="ep-ingredient-source">Ingredients <span className="ep-ingredient-count">{product.ingredients.length}</span></p>
+                      <IngredientDisplayList items={product.ingredients.map((ingredient) =>
+                        `${ingredient.displayName || "Canonical ingredient"}${ingredient.percentage !== null && ingredient.percentage !== undefined ? ` · ${ingredient.percentage}%` : ""}${ingredient.notes ? ` · ${ingredient.notes}` : ""}`
+                      )} />
+                    </div>
+                  ) : !factsIngredients ? <p className="text-sm text-stone-600">No ingredient list available.</p> : null}
+                </div>
+            </div></details>
+            <details className="ep-hero-disclosure"><summary className="focus-ring">Allergens <ChevronDown size={16} aria-hidden="true" /></summary><div>
+<div className="ep-allergen-unified" id="product-allergen-intelligence-slot" data-allergen-facts={JSON.stringify(allergenFacts)} />
+                <div className="ep-allergen-fallback"><ProductAllergenDisclosure facts={allergenFacts} /></div>
+            </div></details>
+            <details className="ep-hero-disclosure"><summary className="focus-ring">Nutrition facts <ChevronDown size={16} aria-hidden="true" /></summary><div>
+{[
+              { key: "primary", data: factsNutrition, label: usesDeclaredNutrition ? "Declared nutrition" : "Published nutrition" },
+              ...(extraDeclaredNutrition ? [{ key: "declared", data: declaredNutrition, label: "Declared nutrition" }] : []),
+            ].map(({ key, data, label }) => (
+              <div key={key} className="ep-nutrition-table">
+                {extraDeclaredNutrition && <div className="ep-nutrition-caption">{label}</div>}
+                <dl className="ep-nutrition-basis grid grid-cols-2 gap-3 border-b border-[#D7DDCF]">
+                  <div><dt className="text-sm text-[#536B64]">Basis</dt><dd className="mt-1 break-words font-semibold">{data.basis ? productDetailLabel(data.basis) : "Not declared"}</dd></div>
+                  <div className="min-w-0 text-right"><dt className="text-sm text-[#536B64]">Serving size</dt><dd className="mt-1 break-words font-semibold">{renderServingSize(data.servingSize) || (key === "primary" ? product.servingSize : "") || "Not declared"}</dd></div>
+                </dl>
+                {data.nutrients?.length ? <dl className="ep-nutrition-rows divide-y divide-[#D7DDCF]">
+                  {data.nutrients.map((nutrient, index) => <div key={`${nutrient.nutrientKey}-${index}`} className="flex items-center justify-between gap-3 py-3 text-sm sm:text-[15px]"><dt className="min-w-0 break-words font-medium text-[#202421]">{productDetailLabel(nutrient.nutrientKey)}</dt><dd className="shrink-0 font-semibold tabular-nums text-[#173F35]">{nutrient.amount == null ? "Not declared" : `${nutrient.amount} ${nutrient.unit || ""}`.trim()}</dd></div>)}
+                </dl> : <p className="px-4 py-4 text-sm text-[#536B64]">Nutrition values have not been declared.</p>}
+              </div>
+            ))}
+            <div id="product-nutrition-intelligence-slot" data-seller-nutrition={String(usesDeclaredNutrition && hasDeclaredNutrition)} />
+            </div></details>
           </div>
+          <div className="ep-hero-delivery"><MarketplaceOffers key={product.slug} product={product} /></div>
+        </div>
           {zoomPreview && (
             <div
               className="pointer-events-none absolute inset-y-0 right-0 z-30 hidden w-[46.5%] overflow-hidden border-l border-[#D7DDCF] bg-[#FDFDFA] shadow-[-16px_0_36px_rgba(23,63,53,0.10)] lg:block"
@@ -2313,6 +2059,7 @@ export default function ProductDetailPage() {
             </div>
           )}
         </section>
+      <div className="mx-auto w-full max-w-[1480px] px-5 pb-14 pt-0 sm:px-9 lg:px-14 max-sm:min-w-0 max-sm:px-2.5 max-sm:pb-6">
         <SponsoredCampaignSlot
           placement="product_detail"
           slotKey="product_overview"
@@ -2362,17 +2109,9 @@ export default function ProductDetailPage() {
                     if (width > 0) setGallerySlideIndex(Math.min(imageCount - 1, Math.max(0, Math.round(track.scrollLeft / width))));
                   }}
                   className="max-sm:flex max-sm:h-full max-sm:snap-x max-sm:snap-mandatory max-sm:gap-0 max-sm:overflow-x-auto max-sm:overflow-y-hidden max-sm:[scrollbar-width:none] max-sm:[&::-webkit-scrollbar]:hidden sm:grid sm:auto-rows-auto sm:items-stretch sm:gap-4 sm:grid-cols-2"
-                  aria-label="Product images and details, swipe horizontally"
+                  aria-label="Product images, swipe horizontally"
                 >
-                  {productGalleryItems.map((item, index) =>
-                    item.type === "details" ? (
-                      <div
-                        key="all-product-details-sheet"
-                        className="h-[min(53dvh,420px)] min-h-[280px] self-start overflow-hidden rounded-[14px] border border-[#CDDFE2] bg-white max-sm:h-full max-sm:min-h-0 max-sm:w-full max-sm:flex-none max-sm:snap-start max-sm:rounded-[12px]"
-                      >
-                        <ProductDetailsSheet product={product} />
-                      </div>
-                    ) : (
+                  {productGalleryItems.map((item, index) => (
                       <div
                         key={`all-${item.image.url}-${index}`}
                         className="flex h-[min(67dvh,560px)] min-h-[340px] items-center justify-center overflow-hidden rounded-[14px] border border-[#CDDFE2] bg-white max-sm:h-full max-sm:min-h-0 max-sm:w-full max-sm:flex-none max-sm:snap-start max-sm:rounded-[12px]"
@@ -2384,8 +2123,7 @@ export default function ProductDetailPage() {
                           className="h-full w-full object-contain p-5 sm:p-8"
                         />
                       </div>
-                    )
-                  )}
+                  ))}
                 </div>
               </div>
               <div className="flex shrink-0 items-center justify-between gap-3 border-t border-[#D7DDCF] bg-[#F7F6F2] px-4 py-2.5 sm:hidden">
@@ -2394,7 +2132,7 @@ export default function ProductDetailPage() {
                     {String(gallerySlideIndex + 1).padStart(2, '0')} / {String(imageCount).padStart(2, '0')}
                   </span>
                   <p className="mt-0.5 text-xs text-[#69766C]">
-                    {productGalleryItems[gallerySlideIndex]?.type === 'details' ? 'Product information' : 'Product photo'}
+                    Product photo
                   </p>
                 </div>
                 <div className="flex items-center gap-2">
@@ -2417,16 +2155,16 @@ export default function ProductDetailPage() {
             }}
           >
             <aside
-              className="absolute right-4 top-[96px] flex max-h-[min(78dvh,660px)] w-[min(400px,calc(100vw-32px))] flex-col overflow-hidden rounded-[20px] border border-[#D6D9E9] bg-[#FCFBFF] text-[#202421] shadow-[0_24px_70px_rgba(28,25,23,0.22)] sm:right-6 sm:top-[104px]"
+              className="absolute right-4 top-[96px] flex max-h-[min(78dvh,660px)] w-[min(400px,calc(100vw-32px))] flex-col overflow-hidden rounded-[20px] border border-[#D7DDCF] bg-[#F7F6F2] text-[#202421] shadow-[0_24px_70px_rgba(28,25,23,0.22)] sm:right-6 sm:top-[104px]"
               role="dialog"
               aria-modal="true"
               aria-label={`About ${product.countryOfOrigin}`}
             >
-              <div className="relative shrink-0 overflow-hidden border-b border-[#D4D6E8] bg-[#E6DFF8] px-5 pb-5 pt-6 text-[#242638]">
+              <div className="relative shrink-0 overflow-hidden border-b border-[#D7DDCF] bg-[#F8EEE8] px-5 pb-5 pt-6 text-[#173F35]">
                 <button
                   type="button"
                   onClick={() => setCountryPanelOpen(false)}
-                  className="focus-ring absolute right-4 top-4 grid h-10 w-10 place-items-center rounded-full border border-[#BDB5D4] bg-white/80 text-[#292C3E] transition hover:bg-white"
+                  className="focus-ring absolute right-4 top-4 grid h-10 w-10 place-items-center rounded-full border border-[#D7DDCF] bg-white/80 text-[#173F35] transition hover:bg-white"
                   aria-label="Close country panel"
                 >
                   <X size={18} aria-hidden="true" />
@@ -2441,35 +2179,36 @@ export default function ProductDetailPage() {
                   </span>
 
                   <div className="min-w-0 pb-1">
-                    <p className="text-[13px] font-semibold uppercase tracking-[0.07em] text-[#5E567E]">
+                    <p className="text-[13px] font-semibold uppercase tracking-[0.07em] text-[#98553A]">
                       Country of origin
                     </p>
-                    <h2 className="mt-1 break-words text-[27px] font-semibold tracking-[-0.03em] text-[#242638]">
+                    <h2 className="mt-1 break-words text-[27px] font-semibold tracking-[-0.03em] text-[#173F35]">
                       {product.countryOfOrigin}
                     </h2>
                   </div>
                 </div>
               </div>
 
-              <div className="min-h-0 flex-1 overflow-y-auto overscroll-y-auto bg-[#FCFBFF] px-5 py-5 [scrollbar-width:thin]">
+              <div className="min-h-0 flex-1 overflow-y-auto overscroll-y-auto bg-[#F7F6F2] px-5 py-5 [scrollbar-width:thin]">
                 <section>
-                  <p className="text-[12px] font-black uppercase tracking-[0.16em] text-emerald-700">
+                  <p className="text-[12px] font-black uppercase tracking-[0.16em] text-[#98553A]">
                     About the origin
                   </p>
 
-                  <div className="mt-3 space-y-3 text-[15px] font-normal leading-6 text-[#424351]">
-                    {countryCopy.map((paragraph) => (
-                      <p key={paragraph}>{paragraph}</p>
-                    ))}
+                  <div className="mt-3 space-y-3 text-[15px] font-normal leading-6 text-[#40544A]">
+                    {countryListingsLoading ? <p>Loading country information…</p> : countryHistory?.summary ? <>
+                      <p>{countryHistory.summary}</p>
+                      {/^https:\/\//i.test(countryHistory.url || "") && <a href={countryHistory.url} target="_blank" rel="noopener noreferrer" className="text-sm font-semibold text-[#98553A] underline">{countryHistory.source || "Read source"}</a>}
+                    </> : <p>Country background is not available right now.</p>}
                   </div>
                 </section>
 
                 <section className="mt-5 border-t border-stone-200 pt-5">
                   <div>
-                    <p className="text-[12px] font-black uppercase tracking-[0.16em] text-emerald-700">
+                    <p className="text-[12px] font-black uppercase tracking-[0.16em] text-[#98553A]">
                       More from {product.countryOfOrigin}
                     </p>
-                    <h3 className="mt-1 text-xl font-semibold tracking-[-0.025em] text-[#242638]">
+                    <h3 className="mt-1 text-xl font-semibold tracking-[-0.025em] text-[#173F35]">
                       Grocery & recipes on EPANTRY
                     </h3>
                   </div>
@@ -2483,17 +2222,12 @@ export default function ProductDetailPage() {
                         />
                       ))}
                     </div>
+                  ) : countryListingsError ? (
+                    <p className="mt-3 text-sm text-[#98553A]">Country listings could not be loaded. Close and reopen to try again.</p>
                   ) : countryListings.length > 0 ? (
                     <div className="mt-3 grid gap-2.5">
                       {countryListings.map((listing, index) => (
-                        <CountryListingCard
-                          key={`${listing.type}-${
-                            listing.type === "recipe"
-                              ? getCountryRecipePath(listing.item)
-                              : getProductRecommendationKey(listing.item)
-                          }-${index}`}
-                          listing={listing}
-                        />
+                        <CountryListingCard key={`${listing.type}-${listing.item.path}-${index}`} listing={listing} />
                       ))}
                     </div>
                   ) : (
@@ -2514,57 +2248,96 @@ export default function ProductDetailPage() {
           embedded
         />
 
-        <section id="ep-product-facts" className="scroll-mt-20 border-t border-[#D7DBD3] pt-10 sm:pt-14 max-sm:pt-5">
-          <div className="grid gap-0 border-b border-[#DDE0D9] lg:grid-cols-[minmax(260px,0.64fr)_minmax(0,1.36fr)]">
-            <div className="bg-[#E9E3F5] px-6 py-9 sm:px-9 sm:py-11 max-sm:px-4 max-sm:py-4">
-              <p className="text-sm font-semibold text-[#65567B]">01 / Product information</p>
-              <h2 className="mt-4 text-3xl font-semibold leading-tight tracking-[-0.045em] text-[#242638] sm:text-[42px] max-sm:mt-1.5 max-sm:text-[24px]">Everything about<br className="max-sm:hidden" /><span className="sm:hidden"> </span>this product.</h2>
-            </div>
-            <div className="min-w-0 bg-[#FFFDF9] px-6 py-7 sm:px-9 sm:py-9 max-sm:px-4 max-sm:py-2">
-              {!product.isHostListing && product.description && product.description.trim() !== "Created through governed M14 NPI to M04 catalog handoff." && (
-                <div className="border-b border-[#DDE0D9] pb-7">
-                  <h3 className="text-lg font-semibold text-[#173F35]">About this product</h3>
-                  <p className="mt-3 whitespace-pre-line text-[15px] leading-7 text-[#4C554D]">{product.description}</p>
-                </div>
-              )}
-              <dl className="grid gap-x-10 sm:grid-cols-2 max-sm:grid-cols-2 max-sm:gap-x-4">
-                {[
+        <section id="ep-product-facts" className="scroll-mt-20 ep-product-information" aria-labelledby="ep-product-information-title">
+          <style>{`
+            #ep-product-facts { margin-top:32px; padding:0; border-top:1px solid #D7DDCF; border-bottom:1px solid #D7DDCF; background:#F7F6F2; min-width:0; }
+            #ep-product-facts .ep-info-header { display:flex; align-items:center; gap:14px; padding:20px 28px; background:#F8EEE8; border-bottom:1px solid #E2D4C9; }
+            #ep-product-facts .ep-info-index { color:#98553A; font-size:14px; font-weight:700; border-right:1px solid #DCC8B9; padding-right:14px; }
+            #ep-product-facts .ep-info-title { margin:0; font-size:clamp(22px,2.4vw,30px); line-height:1.25; font-weight:650; letter-spacing:-.035em; color:#173F35; }
+            #ep-product-facts .ep-info-columns { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); padding:24px 0 12px; }
+            #ep-product-facts .ep-info-group { min-width:0; padding:0 28px; }
+            #ep-product-facts .ep-info-group + .ep-info-group { border-left:1px solid #D7DDCF; }
+            #ep-product-facts .ep-info-group-title { margin:0; display:flex; align-items:center; gap:9px; padding:0 0 12px; border-bottom:1px solid #D7DDCF; font-size:16px; line-height:1.4; font-weight:650; color:#173F35; }
+            #ep-product-facts .ep-info-group-title svg { flex-shrink:0; color:#A35A3B; }
+            #ep-product-facts .ep-info-list { margin:0; display:grid; min-width:0; }
+            #ep-product-facts .ep-info-field { min-width:0; padding:12px 0; border-bottom:1px solid #D7DDCF; }
+            #ep-product-facts .ep-info-field:last-child { border-bottom:0; }
+            #ep-product-facts .ep-info-field dt { color:#53635A; font-size:13px; font-weight:500; line-height:1.4; }
+            #ep-product-facts .ep-info-field dd { margin:4px 0 0; color:#202421; font-size:15px; font-weight:600; line-height:1.45; overflow-wrap:anywhere; min-width:0; }
+            #ep-product-facts .ep-info-field .ep-info-missing { color:#53635A; font-weight:500; }
+            #ep-product-facts .ep-info-origin { display:inline-flex; align-items:center; flex-wrap:wrap; gap:7px; max-width:100%; color:#173F35; text-align:left; font:inherit; }
+            #ep-product-facts .ep-info-origin:hover { text-decoration:underline; text-underline-offset:3px; }
+            #ep-product-facts .ep-info-barcode svg { max-width:100%; height:auto; display:block; }
+            @media(max-width:1023px) {
+              #ep-product-facts .ep-info-columns { grid-template-columns:minmax(0,1fr); padding:0; }
+              #ep-product-facts .ep-info-group { padding:18px 22px 6px; }
+              #ep-product-facts .ep-info-group + .ep-info-group { border-left:0; border-top:1px solid #D7DDCF; }
+              #ep-product-facts .ep-info-list { grid-template-columns:repeat(2,minmax(0,1fr)); column-gap:20px; }
+              #ep-product-facts .ep-info-field:nth-last-child(2) { border-bottom:0; }
+            }
+            @media(max-width:639px) {
+              #ep-product-facts { margin-top:22px; }
+              #ep-product-facts .ep-info-header { padding:15px 14px; gap:10px; }
+              #ep-product-facts .ep-info-index { padding-right:10px; }
+              #ep-product-facts .ep-info-group { padding:14px 14px 4px; }
+              #ep-product-facts .ep-info-list { column-gap:14px; }
+              #ep-product-facts .ep-info-field { padding:10px 0; }
+            }
+          `}</style>
+          <header className="ep-info-header">
+            <span className="ep-info-index" aria-hidden="true">01</span>
+            <h2 id="ep-product-information-title" className="ep-info-title">Product information</h2>
+          </header>
+          <div className="ep-info-columns">
+            {[
+              {
+                heading: "Product identity", Icon: Info,
+                fields: [
                   ["Brand", visibleProductBrand(product) || "Not declared"],
                   ["Product family", product.family?.name || "Not declared"],
                   ["Variant", product.variant?.name || "Not declared"],
-                  ["Category", product.category?.name || "Not declared"],
+                  ["Category", /^host[\s_-]+grocery$/i.test(String(product.category?.name || "").trim()) ? "Grocery" : product.category?.name || "Not declared"],
+                ],
+              },
+              {
+                heading: "Pack information", Icon: Package,
+                fields: [
                   ["Net quantity", formatQuantity(product.netQuantity)],
                   ["Pack", product.pack?.name || product.pack?.type || "Not declared"],
-                  ["Pack type", product.pack?.type || "Not declared"],
+                  ["Pack type", product.pack?.type ? productDetailLabel(product.pack.type) : "Not declared"],
                   ["Units per pack", product.pack?.multipackCount != null ? String(product.pack.multipackCount) : "Not declared"],
+                ],
+              },
+              {
+                heading: "Label details", Icon: Factory,
+                fields: [
                   ["Manufacturer / packer", product.manufacturerName || "Not declared"],
                   ["Serving size", product.nutrition?.servingSize ? formatQuantity(product.nutrition.servingSize) : product.servingSize || "Not declared"],
-                ].map(([label, value]) => (
-                  <div key={label} className="min-w-0 border-b border-[#DEE4DF] py-4 max-sm:py-2.5">
-                    <dt className="text-[13px] font-medium text-[#737970]">{label}</dt>
-                    <dd className="mt-1 break-words text-base font-semibold text-[#202421] max-sm:text-[15px] max-sm:[overflow-wrap:anywhere]">{value}</dd>
-                  </div>
-                ))}
-                <div className="min-w-0 border-b border-[#DEE4DF] py-4 max-sm:py-2.5">
-                  <dt className="text-[13px] font-medium text-[#737970]">Country of origin</dt>
-                  <dd className="mt-1">
-                    {product.countryOfOrigin ? (
-                      <button type="button" onClick={() => setCountryPanelOpen(true)} className="focus-ring inline-flex items-center gap-2 text-base font-semibold text-[#173F35] hover:underline">
-                        {countryMeta.flag} {product.countryOfOrigin} <ArrowRight size={16} aria-hidden="true" />
-                      </button>
-                    ) : <span className="font-semibold">Not declared</span>}
-                  </dd>
-                </div>
-                <div className="min-w-0 border-b border-[#DEE4DF] py-4 max-sm:py-2.5">
-                  <dt className="text-[13px] font-medium text-[#737970]">Barcode / GTIN</dt>
-                  <dd className="mt-2 min-w-0"><ProductBarcode value={product.gtin || product.barcode} compact /></dd>
-                </div>
-              </dl>
-            </div>
+                  ["Country of origin", product.countryOfOrigin ? (
+                    <button type="button" onClick={() => setCountryPanelOpen(true)} className="focus-ring ep-info-origin">
+                      <span aria-hidden="true">{countryMeta.flag}</span> {product.countryOfOrigin} <ArrowRight size={16} aria-hidden="true" />
+                    </button>
+                  ) : "Not declared"],
+                  ["Barcode / GTIN", <div className="ep-info-barcode"><ProductBarcode value={product.gtin || product.barcode} compact /></div>],
+                ],
+              },
+            ].map(({ heading, Icon, fields }) => (
+              <div key={heading} className="ep-info-group">
+                <h3 className="ep-info-group-title"><Icon size={17} strokeWidth={1.7} aria-hidden="true" />{heading}</h3>
+                <dl className="ep-info-list">
+                  {fields.map(([label, value]) => (
+                    <div key={label} className="ep-info-field">
+                      <dt>{label}</dt>
+                      <dd className={value === "Not declared" ? "ep-info-missing" : undefined}>{value}</dd>
+                    </div>
+                  ))}
+                </dl>
+              </div>
+            ))}
           </div>
         </section>
 
-        <section className="ep-product-safety-grid" aria-label="Ingredients, safety and nutrition">
+        <section className="ep-product-safety-grid" aria-label="Product standards & origin" data-product-safety-compact={product.isHostListing ? "host" : "catalog"}>
           <style>{`
             .ep-product-safety-grid { display:grid; grid-template-columns:minmax(0,1fr); align-items:stretch; gap:20px; padding-top:24px; min-width:0; }
             .ep-product-safety-grid .ep-facts-panel { min-width:0; display:flex; flex-direction:column; border:1px solid #D7DDCF; border-radius:12px; overflow:hidden; background:#F7F6F2; }
@@ -2588,6 +2361,18 @@ export default function ProductDetailPage() {
             .ep-product-safety-grid .ep-facts-accordion > details > summary > span:last-child { background:transparent; border:0; color:#173F35; }
             .ep-product-safety-grid .ep-facts-accordion > details[open] > summary > span:last-child { background:#173F35; color:#F7F6F2; }
             .ep-product-safety-grid .ep-facts-accordion > details > div { padding:12px 12px 16px; background:#F7F6F2; }
+            .ep-product-safety-grid .ep-origin-facts { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); margin:0; background:#F8EEE8; border-block:1px solid #E2D4C9; }
+            .ep-product-safety-grid .ep-origin-fact { display:flex; align-items:center; gap:14px; min-width:0; padding:16px 20px; }
+            .ep-product-safety-grid .ep-origin-fact + .ep-origin-fact { border-left:1px solid #E2D4C9; }
+            .ep-product-safety-grid .ep-origin-fact-icon { flex:0 0 30px; display:grid; place-items:center; color:#98553A; }
+            .ep-product-safety-grid .ep-origin-flag { font-size:25px; line-height:1; }
+            .ep-product-safety-grid .ep-origin-fact dt { color:#53635A; font-size:13px; font-weight:500; line-height:1.4; }
+            .ep-product-safety-grid .ep-origin-fact dd { margin:4px 0 0; color:#173F35; font-size:16px; line-height:1.45; font-weight:650; overflow-wrap:anywhere; }
+            @media(max-width:639px) {
+              .ep-product-safety-grid .ep-origin-facts { grid-template-columns:minmax(0,1fr); }
+              .ep-product-safety-grid .ep-origin-fact { padding:12px 10px; gap:10px; }
+              .ep-product-safety-grid .ep-origin-fact + .ep-origin-fact { border-left:0; border-top:1px solid #E2D4C9; }
+            }
             .ep-product-safety-grid .ep-ingredient-content { display:grid; gap:14px; min-width:0; }
             .ep-product-safety-grid .ep-ingredient-declaration { min-width:0; background:#F7F6F2; border-top:2px solid #C56C42; }
             .ep-product-safety-grid .ep-ingredient-source { margin:0; padding:9px 10px; background:#D7DDCF; color:#173F35; font-size:14px; line-height:1.4; font-weight:650; display:flex; align-items:center; justify-content:space-between; gap:8px; }
@@ -2614,7 +2399,7 @@ export default function ProductDetailPage() {
             .ep-product-safety-grid .ep-allergen-status { display:flex; flex-direction:column; align-items:flex-start; color:#173F35; }
             .ep-product-safety-grid .ep-allergen-meta, .ep-product-safety-grid .ep-allergen-caution { font-size:13px; line-height:1.45; color:#53635A; }
             @media(min-width:1024px) {
-              .ep-product-safety-grid { grid-template-columns:repeat(2,minmax(0,1fr)); gap:24px; padding-top:36px; }
+              .ep-product-safety-grid { grid-template-columns:minmax(0,1fr); gap:24px; padding-top:36px; }
               .ep-product-safety-grid:not(:has(.ep-facts-accordion details[open])) .ep-nutrition-table:first-child:not(:has(+ .ep-nutrition-table)) { flex:1; }
               .ep-product-safety-grid:not(:has(.ep-facts-accordion details[open])) .ep-nutrition-table:first-child:not(:has(+ .ep-nutrition-table)) .ep-nutrition-rows { flex:1; }
               .ep-product-safety-grid:not(:has(.ep-facts-accordion details[open])) .ep-nutrition-table:first-child:not(:has(+ .ep-nutrition-table)) .ep-nutrition-rows > div { flex:1; }
@@ -2632,85 +2417,44 @@ export default function ProductDetailPage() {
           <div className="ep-facts-panel">
             <header className="ep-facts-heading ep-facts-heading--safety">
               <p>02</p>
-              <h2>Ingredients & safety</h2>
+              <h2>Product standards & origin</h2>
             </header>
             <div className="ep-facts-content ep-facts-content--safety">
               <div className="ep-facts-accordion min-w-0">
               <DetailCard
-                title="Ingredients"
-                icon={Package}
-              >
-                <div className="ep-ingredient-content">
-                  {factsIngredients && (
-                    <IngredientDeclarationList
-                      title={product.isHostListing || (!product.ingredientDeclarationText && hostFacts?.ingredientDeclarationText) ? "Seller declaration" : "Ingredient declaration"}
-                      value={factsIngredients}
-                    />
-                  )}
-
-                  {hostFacts?.ingredientDeclarationText && product.ingredientDeclarationText && hostFacts.ingredientDeclarationText !== product.ingredientDeclarationText && (
-                    <IngredientDeclarationList title="Seller-declared ingredients" value={hostFacts.ingredientDeclarationText} />
-                  )}
-                  {product.ingredients?.length > 0 ? (
-                    <div className="ep-ingredient-declaration">
-                      <p className="ep-ingredient-source">Ingredients <span className="ep-ingredient-count">{product.ingredients.length}</span></p>
-                      <IngredientDisplayList items={product.ingredients.map((ingredient) =>
-                        `${ingredient.displayName || "Canonical ingredient"}${ingredient.percentage !== null && ingredient.percentage !== undefined ? ` · ${ingredient.percentage}%` : ""}${ingredient.notes ? ` · ${ingredient.notes}` : ""}`
-                      )} />
-                    </div>
-                  ) : !factsIngredients ? <p className="text-sm text-stone-600">No ingredient list available.</p> : null}
-                </div>
-              </DetailCard>
-
-              <DetailCard
                 title="Product origin"
                 icon={Globe2}
               >
-                <div className="grid gap-3 sm:grid-cols-2">
-                  <div className="border-l-[3px] border-[#173F35] bg-[#EDF1EA] px-5 py-4">
-                    <div className="flex items-start gap-3">
-                      <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-emerald-700 text-white shadow-sm">
-                        <Globe2 size={18} aria-hidden="true" />
-                      </span>
-                      <div className="min-w-0">
-                        <p className="text-[13px] font-black uppercase tracking-[0.12em] text-emerald-700">
-                          Country of origin
-                        </p>
-                        <p className="mt-1.5 break-words text-sm font-black leading-5 text-stone-900">
-                          {product.countryOfOrigin || "Not declared"}
-                        </p>
-                      </div>
+                <dl className="ep-origin-facts">
+                  <div className="ep-origin-fact">
+                    <span className="ep-origin-fact-icon" aria-hidden="true">
+                      {countryMeta.code ? <span className="ep-origin-flag">{countryMeta.flag}</span> : <Globe2 size={21} strokeWidth={1.6} />}
+                    </span>
+                    <div className="min-w-0">
+                      <dt>Country of origin</dt>
+                      <dd>{product.countryOfOrigin || "Not declared"}</dd>
                     </div>
                   </div>
-
-                  <div className="border-l-[3px] border-[#C86C42] bg-[#F8F1E8] px-5 py-4">
-                    <div className="flex items-start gap-3">
-                      <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-stone-900 text-white shadow-sm">
-                        <Factory size={18} aria-hidden="true" />
-                      </span>
-                      <div className="min-w-0">
-                        <p className="text-[13px] font-black uppercase tracking-[0.12em] text-stone-500">
-                          Manufacturer / packer
-                        </p>
-                        <p className="mt-1.5 break-words text-sm font-black leading-5 text-stone-900">
-                          {product.manufacturerName || "Not declared"}
-                        </p>
-                      </div>
+                  <div className="ep-origin-fact">
+                    <span className="ep-origin-fact-icon" aria-hidden="true"><Factory size={21} strokeWidth={1.6} /></span>
+                    <div className="min-w-0">
+                      <dt>Manufacturer / packer</dt>
+                      <dd>{product.manufacturerName || "Not declared"}</dd>
                     </div>
                   </div>
-                </div>
+                </dl>
               </DetailCard>
 
-              <DetailCard title="Published claims & certifications" icon={BadgeCheck}>
-                {hostFacts?.claimsText && (
+              {hasClaimsOrCertifications && <DetailCard title="Published claims & certifications" icon={BadgeCheck}>
+                {declaredClaimsText && (
                   <div className="mb-3 border-l-[3px] border-[#C56C42] bg-[#F7F6F2] px-4 py-3">
                     <p className="font-semibold">Seller-declared label claims</p>
-                    <p className="mt-1 whitespace-pre-wrap">{hostFacts.claimsText}</p>
+                    <p className="mt-1 whitespace-pre-wrap">{declaredClaimsText}</p>
                   </div>
                 )}
-                {hasClaimsOrCertifications ? (
+                {(publishedClaims.length > 0 || publishedCertifications.length > 0) && (
                   <div className="flex flex-wrap gap-2">
-                    {product.claims?.map((claim, index) => (
+                    {publishedClaims.map((claim, index) => (
                       <span
                         key={`${claim.key}-${index}`}
                         className="inline-flex items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-sm font-black text-emerald-800"
@@ -2720,7 +2464,7 @@ export default function ProductDetailPage() {
                       </span>
                     ))}
 
-                    {product.certifications?.map((certification, index) => (
+                    {publishedCertifications.map((certification, index) => (
                       <span
                         key={`${certification.key}-${index}`}
                         className="inline-flex items-center gap-1.5 rounded-full border border-stone-200 bg-stone-50 px-3 py-1.5 text-sm font-black text-stone-700"
@@ -2730,30 +2474,22 @@ export default function ProductDetailPage() {
                           className="text-emerald-700"
                           aria-hidden="true"
                         />
-                        {certification.label || certification.key}
-                        {certification.certificateReference ? ` · ${certification.certificateReference}` : ""}
+                        {certification.label || certification.key || certification.certificateReference}
+                        {certification.certificateReference && (certification.label || certification.key) ? ` · ${certification.certificateReference}` : ""}
                       </span>
                     ))}
                   </div>
-                ) : <p className="text-sm text-[#566660]">{hostFacts?.claimsText ? "No separate certifications listed." : "No claims or certifications listed."}</p>}
-              </DetailCard>
-
-              <DetailCard
-                title="Allergens"
-                icon={ShieldCheck}
-              >
-                <div className="ep-allergen-unified" id="product-allergen-intelligence-slot" data-allergen-facts={JSON.stringify(allergenFacts)} />
-                <div className="ep-allergen-fallback"><ProductAllergenDisclosure facts={allergenFacts} /></div>
-              </DetailCard>
+                )}
+              </DetailCard>}
 
               <DetailCard title="Dietary" icon={BadgeCheck}>
                 {declaredDietaryLabel && <div className="mb-3 flex items-center gap-3 border-l-[3px] border-[#C56C42] bg-[#F7F6F2] px-4 py-3">
                   {["vegetarian", "vegan", "non_vegetarian", "nonveg"].includes(dietaryDeclaration) && <span aria-hidden="true" className="grid h-6 w-6 shrink-0 place-items-center rounded-[3px] border-2" style={{ borderColor: ["vegetarian", "vegan"].includes(dietaryDeclaration) ? "#16803D" : "#8B3F27" }}>
                     {["vegetarian", "vegan"].includes(dietaryDeclaration) ? <span className="h-3 w-3 rounded-full bg-[#16803D]" /> : <span className="h-0 w-0 border-x-[6px] border-b-[10px] border-x-transparent border-b-[#8B3F27]" />}
                   </span>}
-                  <div><p className="text-sm text-[#536B64]">Seller-declared food preference</p><p className="font-semibold text-[#173F35]">{declaredDietaryLabel}</p></div>
+                  <div><p className="font-semibold text-[#173F35]">{declaredDietaryLabel}</p><p className="text-sm text-[#536B64]">As listed on the product declaration</p></div>
                 </div>}
-                {product.isHostListing ? (!declaredDietaryLabel && <p>Not declared</p>) : <div id="product-dietary-intelligence-slot" />}
+                {product.isHostListing ? (!declaredDietaryLabel && <p>Not declared</p>) : <div id="product-dietary-intelligence-slot" data-compact-safety="true" data-has-declaration={String(Boolean(declaredDietaryLabel))} />}
               </DetailCard>
               <DetailCard title="Calculation source & rule lineage" icon={Factory}>
                 {(product.isHostListing || hostFacts) && <dl className="mb-3 divide-y divide-[#D2DED9] text-[15px]">
@@ -2761,41 +2497,9 @@ export default function ProductDetailPage() {
                   <div className="flex flex-wrap justify-between gap-2 py-3"><dt className="font-semibold text-[#173F35]">Nutrition reference</dt><dd>{(declaredNutrition?.basis || factsNutrition.basis) ? productDetailLabel(declaredNutrition?.basis || factsNutrition.basis) : "Not specified"}</dd></div>
                   <div className="flex flex-wrap justify-between gap-2 py-3"><dt className="font-semibold text-[#173F35]">Allergen source</dt><dd>Product listing</dd></div>
                 </dl>}
-                {!product.isHostListing && <div id="product-lineage-intelligence-slot" />}
-              </DetailCard>
-              <DetailCard title="Product Food Intelligence" icon={ShieldCheck}>
-                {(product.isHostListing || hostFacts) && <dl className="mb-3 divide-y divide-[#D2DED9]">
-                  <div className="flex flex-wrap justify-between gap-2 py-3"><dt className="font-semibold text-[#173F35]">Nutrition</dt><dd>{(declaredNutrition?.nutrients || factsNutrition.nutrients || []).length} seller-declared values</dd></div>
-                  <div className="flex flex-wrap justify-between gap-2 py-3"><dt className="font-semibold text-[#173F35]">Allergens</dt><dd>{(hostFacts ? declaredAllergens : factsAllergens).length} seller-declared entries</dd></div>
-                  <div className="flex flex-wrap justify-between gap-2 py-3"><dt className="font-semibold text-[#173F35]">Information provided by</dt><dd>Seller</dd></div>
-                </dl>}
-                {!product.isHostListing && <div id="product-food-intelligence-slot" />}
+                {!product.isHostListing && <div id="product-lineage-intelligence-slot" data-compact-safety="true" data-has-listing-source={String(Boolean(hostFacts))} />}
               </DetailCard>
               </div>
-            </div>
-          </div>
-          <div className="ep-facts-panel">
-            <header className="ep-facts-heading ep-facts-heading--nutrition">
-              <p>03</p>
-              <h2>Nutrition facts</h2>
-            </header>
-            <div className="ep-facts-content ep-facts-content--nutrition">
-            {[
-              { key: "primary", data: factsNutrition, label: usesDeclaredNutrition ? "Seller-declared · unverified" : "Published nutrition" },
-              ...(extraDeclaredNutrition ? [{ key: "declared", data: declaredNutrition, label: "Seller-declared · unverified" }] : []),
-            ].map(({ key, data, label }) => (
-              <div key={key} className="ep-nutrition-table">
-                <div className="ep-nutrition-caption">{label}</div>
-                <dl className="ep-nutrition-basis grid grid-cols-2 gap-3 border-b border-[#D7DDCF]">
-                  <div><dt className="text-sm text-[#536B64]">Basis</dt><dd className="mt-1 break-words font-semibold">{data.basis ? productDetailLabel(data.basis) : "Not declared"}</dd></div>
-                  <div><dt className="text-sm text-[#536B64]">Serving size</dt><dd className="mt-1 break-words font-semibold">{renderServingSize(data.servingSize) || (key === "primary" ? product.servingSize : "") || "Not declared"}</dd></div>
-                </dl>
-                {data.nutrients?.length ? <dl className="ep-nutrition-rows divide-y divide-[#D7DDCF]">
-                  {data.nutrients.map((nutrient, index) => <div key={`${nutrient.nutrientKey}-${index}`} className="flex items-center justify-between gap-3 py-3 text-sm sm:text-[15px]"><dt className="min-w-0 break-words font-medium text-[#202421]">{productDetailLabel(nutrient.nutrientKey)}</dt><dd className="shrink-0 font-semibold tabular-nums text-[#173F35]">{nutrient.amount == null ? "Not declared" : `${nutrient.amount} ${nutrient.unit || ""}`.trim()}</dd></div>)}
-                </dl> : <p className="px-4 py-4 text-sm text-[#536B64]">Nutrition values have not been declared.</p>}
-              </div>
-            ))}
-            <div id="product-nutrition-intelligence-slot" data-seller-nutrition={String(usesDeclaredNutrition && hasDeclaredNutrition)} />
             </div>
           </div>
         </section>

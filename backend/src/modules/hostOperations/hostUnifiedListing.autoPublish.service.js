@@ -66,7 +66,7 @@ async function catalogForApprovedPacket({ listing, packet, organization, reviewe
     const categorySlug = packet.type === 'grocery' ? 'epantry-host-grocery' : 'epantry-ready-made-food'
     let category = await Category.findOne({ slug: categorySlug }).session(session)
     if (!category) category = await inserted(Category, {
-      name: packet.type === 'grocery' ? 'Host Grocery' : 'Ready-made Food',
+      name: packet.type === 'grocery' ? 'Grocery' : 'Ready-made Food',
       slug: categorySlug, status: 'active', createdByUserId: reviewerId,
     }, session)
     ensureExistingActive(category, 'Food category')

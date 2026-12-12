@@ -1135,10 +1135,11 @@ async function publicCountryGrocery(country) {
 router.get('/public/country-discovery/:countryName', wrap(async (req, res) => {
   const name = safeCountry(req.params.countryName)
   const origin = countryRegex(name)
+  const publicFilter = publicHostListingFilter()
   const [history, hostRecords, canonicalRecipes, canonicalGrocery] = await Promise.all([
     wikiFoodStory(name),
-    HostUnifiedListingPacket.find({ ...publicHostListingFilter(),
-      $and: [{ $or: [{ 'publishedPacket.countryOfOrigin': origin },
+    HostUnifiedListingPacket.find({ ...publicFilter,
+      $and: [...publicFilter.$and, { $or: [{ 'publishedPacket.countryOfOrigin': origin },
         { publishedPacket: null, 'packet.countryOfOrigin': origin }] }],
     })
       .select('_id title publicSlug type packet publishedPacket publishedTitle publishedType').sort({ approvedAt: -1 }).limit(250).lean(),
