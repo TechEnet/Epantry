@@ -15,6 +15,7 @@ import {
   Plus,
   Save,
   ShoppingCart,
+  Star,
   X,
 } from 'lucide-react'
 
@@ -1203,6 +1204,117 @@ async function reconcileHostRecipeIngredientsWithPantry(ingredients) {
   }
   return { ingredients: relevantIds.map(id => matching.get(id) ||
     { canonicalIngredientId: id, status: 'uncertain' }) }
+}
+
+// Keep customer ratings separate from recipe food facts, pantry and SEO.
+function RecipeEngagementStrip({ ratingSlug, bookmarkSlug, title }) {
+  const { isAuthenticated, isBootstrapping, customerEnabled, superAdminEnabled, activeMode, currentUser } = useAuth()
+  const navigate = useNavigate()
+  const location = useLocation()
+  const canInteract = !isBootstrapping && (!isAuthenticated || (customerEnabled && !superAdminEnabled && activeMode !== 'host'))
+  const userId = String(currentUser?._id || currentUser?.id || currentUser?.uid || currentUser?.firebaseUid || '')
+  const endpoint = `/recipes/${encodeURIComponent(ratingSlug)}/ratings`
+  const [summary, setSummary] = useState(null)
+  const [myRating, setMyRating] = useState(null)
+  const [choice, setChoice] = useState(0)
+  const [open, setOpen] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [canRate, setCanRate] = useState(true)
+  const [message, setMessage] = useState('')
+  const [error, setError] = useState('')
+  const mounted = useRef(false)
+  const version = useRef(0)
+  const unpack = response => response?.data?.data ?? response?.data ?? {}
+
+  useEffect(() => {
+    mounted.current = true
+    return () => { mounted.current = false; version.current += 1 }
+  }, [])
+
+  useEffect(() => {
+    const controller = new AbortController()
+    const requestVersion = version.current
+    apiClient.get(endpoint, { signal: controller.signal }).then(response => {
+      if (!controller.signal.aborted && version.current === requestVersion) setSummary(unpack(response))
+    }).catch(() => { if (!controller.signal.aborted && version.current === requestVersion) setSummary(null) })
+    return () => controller.abort()
+  }, [endpoint])
+
+  useEffect(() => {
+    if (!canInteract || !isAuthenticated) return undefined
+    const controller = new AbortController()
+    const requestVersion = version.current
+    apiClient.get(`${endpoint}/me`, { signal: controller.signal }).then(response => {
+      if (controller.signal.aborted || version.current !== requestVersion) return
+      const result = unpack(response)
+      setMyRating(result.myRating ?? null)
+      setCanRate(result.canRate !== false)
+      if (result.canRate === false) setOpen(false)
+      setChoice(previous => previous || result.myRating || 0)
+    }).catch(() => {})
+    return () => controller.abort()
+  }, [endpoint, canInteract, isAuthenticated, userId])
+
+  const submit = async event => {
+    event.preventDefault()
+    if (busy || !canInteract || !isAuthenticated || !canRate || !Number.isInteger(choice) || choice < 1 || choice > 5) return
+    const requestVersion = ++version.current
+    setBusy(true); setError(''); setMessage('')
+    try {
+      const token = unpack(await apiClient.get('/auth/csrf'))?.csrfToken
+      if (!token) throw new Error('Unable to verify your session. Please retry.')
+      if (!mounted.current || version.current !== requestVersion) return
+      const result = unpack(await apiClient.put(`${endpoint}/me`, { rating: choice }, { headers: { 'x-csrf-token': token } }))
+      if (!mounted.current || version.current !== requestVersion) return
+      setSummary(result); setMyRating(result.myRating); setOpen(false); setMessage('Your rating has been saved.')
+    } catch (err) {
+      if (mounted.current && version.current === requestVersion) setError(err?.response?.data?.message || err?.message || 'Unable to save your rating. Please try again.')
+    } finally { if (mounted.current && version.current === requestVersion) setBusy(false) }
+  }
+
+  const average = summary?.average
+  const showScore = typeof average === 'number' && Number.isFinite(average) && average > 3.5 && average <= 5 && summary.count > 0
+  const scoreText = showScore ? (Number(average.toFixed(1)) > 3.5 ? average.toFixed(1) : Number(average.toFixed(2)) > 3.5 ? average.toFixed(2) : '>3.5') : ''
+  if (!showScore && !canInteract) return null
+  return (
+    <section className="order-3 pt-5 pb-1 sm:pt-7 sm:pb-2" aria-label="Recipe rating and saved items">
+      <div className="flex flex-wrap items-center justify-center gap-x-7 gap-y-4 sm:gap-x-10">
+        {showScore && <div className="flex items-center justify-center gap-3" aria-label={`${average.toFixed(3)} out of 5 from ${summary.count} ratings`}>
+          <span className="text-[32px] font-semibold leading-none tabular-nums text-[#173F35]">{scoreText}</span>
+          <span className="relative inline-flex gap-1 text-[#D7DDCF]" aria-hidden="true">
+            {[1, 2, 3, 4, 5].map(n => <span key={n} className="relative inline-block size-5">
+              <Star size={20} fill="currentColor" strokeWidth={1.5}/>
+              <span className="absolute inset-y-0 left-0 overflow-hidden text-[#C56C42]" style={{ width: `${Math.min(1, Math.max(0, average - n + 1)) * 100}%` }}><Star size={20} fill="currentColor" strokeWidth={1.5}/></span>
+            </span>)}
+          </span>
+        </div>}
+        {canInteract && <div className="flex flex-wrap items-center justify-center gap-3">
+          <button type="button" aria-expanded={open && canRate} onClick={() => {
+            if (!isAuthenticated) { navigate(`/login?returnTo=${encodeURIComponent(location.pathname + location.search)}`); return }
+            if (!canRate) { setOpen(false); setError(''); setMessage('You cannot rate your own recipe.'); return }
+            setOpen(previous => !previous); setMessage(''); setError(''); setChoice(previous => previous || myRating || 0)
+          }} className="focus-ring inline-flex min-h-11 items-center justify-center gap-2 rounded-md border border-[#C9D5CA] px-4 py-2 text-[15px] font-semibold text-[#173F35] transition hover:border-[#C86C42] hover:bg-[#F8EEE8]">
+            <Check size={19} aria-hidden="true" />{myRating ? 'Edit your rating' : 'Ate it? Rate it'}
+          </button>
+          <div className="relative flex flex-col items-center"><BookmarkButton kind="recipe" slug={bookmarkSlug} title={title} variant="try" /></div>
+        </div>}
+      </div>
+      {open && canInteract && isAuthenticated && canRate && <form onSubmit={submit} className="mx-auto mt-4 w-full max-w-md border-t border-[#D7DDCF] bg-[#F8EEE8] p-4 text-center sm:p-5">
+        <fieldset disabled={busy}>
+          <legend className="mx-auto text-[16px] font-semibold text-[#173F35]">How was this recipe?</legend>
+          <div className="my-3 flex flex-wrap justify-center gap-1" role="group" aria-label="Choose your rating">
+            {[1, 2, 3, 4, 5].map(n => <button key={n} type="button" aria-label={`${n} ${n === 1 ? 'star' : 'stars'}`} aria-pressed={choice === n} onClick={() => setChoice(n)} className="focus-ring inline-flex size-11 items-center justify-center rounded-md hover:bg-white/60"><Star size={26} color={n <= choice ? '#C56C42' : '#66746A'} fill={n <= choice ? '#C56C42' : 'none'} /></button>)}
+          </div>
+        </fieldset>
+        <div className="flex flex-wrap justify-center gap-2">
+          <button type="button" disabled={busy} onClick={() => { setOpen(false); setError(''); setChoice(myRating || 0) }} className="focus-ring min-h-11 rounded-md border border-[#C9D5CA] px-4 text-sm font-semibold text-[#173F35]">Cancel</button>
+          <button type="submit" disabled={busy || !choice} className="focus-ring min-h-11 rounded-md bg-[#173F35] px-4 text-sm font-semibold text-white disabled:opacity-50">{busy ? 'Saving…' : 'Save rating'}</button>
+        </div>
+        {error && <p role="alert" className="mt-3 text-sm text-[#A34B32]">{error}</p>}
+      </form>}
+      {message && <p role="status" className="mt-3 text-center text-sm font-medium text-[#173F35]">{message}</p>}
+    </section>
+  )
 }
 
 export default function RecipeDetailPage() {
@@ -7688,6 +7800,15 @@ export default function RecipeDetailPage() {
               </div>
             </details>
           </section>
+
+          {data && seoRecipeMatches && !hostRecipeNotShared && dish.slug && (hostListingMode ? data.hostSubmission?.id : dish.id) && (
+            <RecipeEngagementStrip
+              key={`${hostListingMode ? data.hostSubmission.id : dish.id}:${isAuthenticated ? (user?.id || user?._id || user?.uid || 'customer') : 'guest'}:${activeMode}`}
+              ratingSlug={hostListingMode ? `host--${data.hostSubmission.id}` : dish.slug}
+              bookmarkSlug={dish.slug}
+              title={dish.name || recipe.title || 'this recipe'}
+            />
+          )}
 
           {/* The hero already shows the food facts. Keep only invisible portal
               targets for the existing Food Intelligence bridge, without duplicate UI. */}

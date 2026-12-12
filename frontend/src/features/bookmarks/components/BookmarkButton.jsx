@@ -5,7 +5,7 @@ import { useNavigate } from 'react-router-dom'
 import { useAuth } from '../../auth/context/AuthContext'
 import { bookmarkKey, listBookmarks, removeBookmark, saveBookmark } from '../services/bookmark.service'
 
-export default function BookmarkButton({ kind, slug, title = 'this item', className = '' }) {
+export default function BookmarkButton({ kind, slug, title = 'this item', className = '', variant = 'icon' }) {
   const navigate = useNavigate()
   const { isAuthenticated, isBootstrapping, customerEnabled, superAdminEnabled, activeMode, currentUser } = useAuth()
   const userId = String(currentUser?._id || currentUser?.id || currentUser?.uid || currentUser?.firebaseUid || '')
@@ -49,13 +49,15 @@ export default function BookmarkButton({ kind, slug, title = 'this item', classN
     } finally { setBusy(false) }
   }
 
+  const labelled = variant === 'try'
   const loginTarget = `/saved-items?saveKind=${encodeURIComponent(kind)}&saveSlug=${encodeURIComponent(slug)}`
   return (
     <>
-      <button type="button" onClick={toggle} disabled={busy} aria-pressed={saved} title={saved ? `Remove ${title} from saved items` : `Save ${title}`} aria-label={saved ? `Remove ${title} from saved items` : `Bookmark ${title}`} className={`focus-ring relative z-10 grid size-10 shrink-0 place-items-center rounded-full border border-[#DCE0CF] bg-[#F7F6F2]/95 text-[#173F35] shadow-[0_4px_14px_rgba(23,63,53,.15)] transition hover:border-[#C86C42] hover:bg-[#F6D9CA] disabled:opacity-60 ${className}`}>
+      <button type="button" onClick={toggle} disabled={busy} aria-pressed={saved} title={saved ? `Remove ${title} from saved items` : `Save ${title}`} aria-label={saved ? `Remove ${title} from saved items` : `Bookmark ${title}`} className={`focus-ring relative z-10 ${labelled ? 'inline-flex min-h-11 items-center justify-center gap-2 rounded-md border border-[#C9D5CA] bg-transparent px-4 py-2 text-[15px] font-semibold text-[#173F35] transition hover:border-[#C86C42] hover:bg-[#F8EEE8] disabled:opacity-60' : 'grid size-10 shrink-0 place-items-center rounded-full border border-[#DCE0CF] bg-[#F7F6F2]/95 text-[#173F35] shadow-[0_4px_14px_rgba(23,63,53,.15)] transition hover:border-[#C86C42] hover:bg-[#F6D9CA] disabled:opacity-60'} ${className}`}>
         <Bookmark size={19} strokeWidth={1.9} fill={saved ? '#C86C42' : 'none'} aria-hidden="true" />
+        {labelled && <span>{saved ? 'Saved to try' : 'Wanna try?'}</span>}
       </button>
-      {error && <span role="alert" className="absolute right-2 top-14 z-30 max-w-56 rounded-lg bg-[#F7F6F2] px-3 py-2 text-xs font-semibold text-[#A34B32] shadow-md">{error}</span>}
+      {error && <span role="alert" className={labelled ? "block text-sm text-[#A34B32]" : "absolute right-2 top-14 z-30 max-w-56 rounded-lg bg-[#F7F6F2] px-3 py-2 text-xs font-semibold text-[#A34B32] shadow-md"}>{error}</span>}
       {loginPrompt && createPortal(
         <div
           className="fixed inset-0 z-[1000] flex items-center justify-center bg-[#102B22]/65 px-4 py-5"
