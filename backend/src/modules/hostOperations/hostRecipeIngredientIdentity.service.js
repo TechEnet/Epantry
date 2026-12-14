@@ -1,6 +1,7 @@
 import { CanonicalIngredient, ProductVersion, Pack } from '../catalog/catalog.models.js'
 import { HostUnifiedListingPacket } from './hostUnifiedListing.models.js'
 import { publicHostListingFilter, publishedHostRecord } from './hostUnifiedListing.public.js'
+import { createIngredientIntelligence } from '../foodIntelligence/ingredientIntelligence.service.js'
 import { normalizeCatalogSlug } from '../catalog/catalog.constants.js'
 
 const isId = value => /^[a-f\d]{24}$/i.test(String(value || ''))
@@ -17,16 +18,9 @@ const lookupNames = value => {
 }
 // Purchase identity is stricter than photo search: no fuzzy or substring guesses.
 export function resolveIngredientIdentity(row, catalog) {
-  const key = ingredientKey(row?.name)
-  if (!key) return null
-  const exact = catalog.filter(item => labels(item).some(name => ingredientKey(name) === key))
-  const matches = exact.length ? exact : catalog.filter(item => labels(item).some(name => sameName(name, row.name)))
-  const saved = matches.find(item => String(item._id) === String(row.canonicalIngredientId || ''))
-  if (saved || matches.length) return saved || (matches.length === 1 ? matches[0] : null)
-  // Preserve the existing governed parenthetical-name/alias fallback.
-  const keys = new Set(lookupNames(row.name).map(ingredientKey).filter(Boolean))
-  const fallback = catalog.filter(item => labels(item).some(name => keys.has(ingredientKey(name))))
-  return fallback.length === 1 ? fallback[0] : null
+  const engine = createIngredientIntelligence({ ingredients: catalog.map(item=>({...item,status:item.status||'active'})) })
+  const match = engine.match(row)
+  return match.canonicalIngredient ? catalog.find(item=>String(item._id)===match.canonicalIngredient.canonicalIngredientId)||null : null
 }
 const esc = value => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 // The DB search only narrows candidates; the exact normalized comparison above decides.
@@ -35,13 +29,8 @@ function lookupPatterns(names) {
     new RegExp(`(?:^|[^a-z0-9])${esc(word)}(?:[^a-z0-9]|$)`, 'i'))
 }
 export async function loadRecipeIngredientIdentities(rows) {
-  const ids = [...new Set(rows.map(row => String(row.canonicalIngredientId || '')).filter(isId))]
-  const patterns = lookupPatterns(rows.flatMap(row => lookupNames(row.name)))
-  const conditions = []
-  if (ids.length) conditions.push({ _id: { $in: ids } })
-  if (patterns.length) conditions.push({ canonicalName: { $in: patterns } }, { aliases: { $in: patterns } })
-  return conditions.length ? CanonicalIngredient.find({ status: 'active', $or: conditions })
-    .select('_id canonicalName aliases').lean() : []
+  if (!rows.length) return []
+  return CanonicalIngredient.find({status:'active'}).select('_id canonicalName aliases slug parentId status').lean()
 }
 function groceryKey(packet) { return ingredientKey(packet.title) }
 const groceryQuery = () => publicHostListingFilter({})
@@ -130,7 +119,9 @@ export function planIngredientIdentity(row, catalog, groceries) {
   if (!key) return { reason: 'empty_name' }
   const existing = catalog.filter(item => labels(item).some(name => ingredientKey(name) === key))
   if (existing.length) return { reason: resolveIngredientIdentity(row, existing) ? 'already_linked' : 'ambiguous_catalog' }
-  if (resolveIngredientIdentity(row, catalog)) return { reason: 'already_linked' }
+  const governedMatch = createIngredientIntelligence({ingredients:catalog.map(item=>({...item,status:item.status||'active'}))}).match(row)
+  if (governedMatch.canonicalIngredient) return { reason: 'already_linked' }
+  if (['ambiguous','confirmation_required','id_name_conflict'].includes(governedMatch.matchStatus)) return {reason:'ambiguous_catalog'}
   const fallbackKeys = new Set(lookupNames(row.name).map(ingredientKey).filter(Boolean))
   if (catalog.some(item => labels(item).some(name => fallbackKeys.has(ingredientKey(name))))) return { reason: 'ambiguous_catalog' }
   const matches = groceries.filter(item => groceryKey(item.packet) === key)

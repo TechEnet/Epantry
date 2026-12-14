@@ -20,6 +20,7 @@ import {
   HostOffer,
 } from '../marketplace/marketplace.models.js'
 
+import { readCustomerIngredientReview } from '../foodIntelligence/ingredientCustomer.service.js'
 import { HostUnifiedListingPacket } from '../hostOperations/hostUnifiedListing.models.js'
 import { publicHostListingFilter, publishedHostRecord, publicHostFoodFacts } from '../hostOperations/hostUnifiedListing.public.js'
 
@@ -2800,7 +2801,7 @@ async function readManagedHostFoodFacts(version) {
   if (!versionId || !packId) return null
 
   const record = await HostUnifiedListingPacket.findOne(publicHostListingFilter({ _id: listingId }))
-    .select('status type publishedType packet publishedPacket deletedAt moderationStatus').lean()
+    .select('status type publishedType packet publishedPacket deletedAt moderationStatus ingredientIntelligenceReview').lean()
   if (!record || record.deletedAt || record.moderationStatus === 'restricted' ||
       (!record.publishedPacket && record.status !== 'approved')) return null
   const approved = publishedHostRecord(record)
@@ -2819,7 +2820,7 @@ async function readManagedHostFoodFacts(version) {
     const expected = `Super Admin approved Unified Host Listing ${listingId}`
     if (String(version.changeReason || '') !== expected) return null
   }
-  return publicHostFoodFacts(approved.packet)
+  return { ...publicHostFoodFacts(approved.packet), ingredientReview: await readCustomerIngredientReview(HostUnifiedListingPacket.db.db, record) }
 }
 
 export async function getPublicProductBySlug(

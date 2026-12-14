@@ -537,6 +537,13 @@ export function ProductAllergenDisclosure({ facts = {}, reviewed = [], reviewedS
   )
 }
 
+function DietaryNonVegMark({item}) {
+  const key=String(item?.ruleKey || item?.key || item?.label || '').trim().toLowerCase().replace(/[\s-]+/g,'_')
+  const outcome=String(item?.outcome || item?.status || '').trim().toLowerCase()
+  if(outcome!=='eligible' || !['non_vegetarian','nonveg','non_veg','eggitarian','eggetarian'].includes(key))return null
+  return <span role="img" aria-label="Non-vegetarian symbol" className="mr-2 inline-grid h-5 w-5 shrink-0 place-items-center rounded-[2px] border-2 border-[#8B3F27] align-middle"><span className="h-0 w-0 border-x-[5px] border-b-[9px] border-x-transparent border-b-[#8B3F27]" /></span>
+}
+
 export default function FoodIntelligencePanel({
   foodIntelligence,
   title =
@@ -903,7 +910,7 @@ export default function FoodIntelligencePanel({
                 {dietary.map((item, index) => (
                   <div key={item.key || index} className="py-3">
                     <div className="flex flex-wrap items-start justify-between gap-2 text-[15px]">
-                      <p className="min-w-0 font-semibold text-[#173F35]">{displayName(item, 'Dietary rule')}</p>
+                      <p className="min-w-0 font-semibold text-[#173F35]"><DietaryNonVegMark item={item} />{displayName(item, 'Dietary rule')}</p>
                       <span>{item.status === 'eligible' ? 'Eligible' : item.status === 'not_eligible' ? 'Not eligible' : 'Cannot verify'}</span>
                     </div>
                     {item.reason && <p className="mt-1 text-sm text-[#536B64]">{item.reason}</p>}
@@ -979,7 +986,7 @@ export default function FoodIntelligencePanel({
                         <div key={item.key || index} className="px-3 py-3.5 sm:px-4">
                           <div className="flex flex-wrap items-start justify-between gap-2">
                             <p className="min-w-0 flex-1 text-[15px] font-semibold leading-6 text-[#262D2A]">
-                              {displayName(item, 'Dietary rule')}
+                              <DietaryNonVegMark item={item} />{displayName(item, 'Dietary rule')}
                             </p>
                             <span
                               className={[
@@ -1436,7 +1443,7 @@ export default function FoodIntelligencePanel({
                 {approvedDietaryLabel ? (
                   <div className="flex items-center gap-3 text-[15px] font-semibold text-[#173F35]">
                     <span className={`grid h-8 w-8 shrink-0 place-items-center rounded-[7px] border-2 ${approvedDietaryIsNonVeg ? 'border-[#9E583B]' : 'border-[#278C49]'}`} aria-hidden="true">
-                      <span className={`h-3.5 w-3.5 rounded-full ${approvedDietaryIsNonVeg ? 'bg-[#B14638]' : 'bg-[#278C49]'}`} />
+                      {approvedDietaryIsNonVeg ? <span className="h-0 w-0 border-x-[7px] border-b-[13px] border-x-transparent border-b-[#8B3F27]" /> : <span className="h-3.5 w-3.5 rounded-full bg-[#278C49]" />}
                     </span>
                     {approvedDietaryLabel}
                   </div>
@@ -1830,7 +1837,7 @@ export default function FoodIntelligencePanel({
                     <div>
 
                       <p className="text-xs font-black text-stone-900">
-                        {
+                        <DietaryNonVegMark item={item} />{
                           displayName(
                             item,
                             'Dietary rule',

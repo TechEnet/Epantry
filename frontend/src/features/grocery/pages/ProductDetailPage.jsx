@@ -1,3 +1,4 @@
+import { CustomerIngredientReview } from '../../foodIntelligence/components/CustomerIngredientReview'
 import { useDetailSeo, seoPath, seoDescription, buildProductSchema } from '../../seo/pageSeo'
 import {
   ArrowLeft,
@@ -2080,6 +2081,7 @@ export default function ProductDetailPage() {
                   {hostFacts?.ingredientDeclarationText && product.ingredientDeclarationText && hostFacts.ingredientDeclarationText !== product.ingredientDeclarationText && (
                     <IngredientDeclarationList title="Seller-declared ingredients" value={hostFacts.ingredientDeclarationText} />
                   )}
+                  <CustomerIngredientReview review={hostFacts?.ingredientReview || product.hostSubmission?.ingredientReview} ingredients />
                   {product.ingredients?.length > 0 ? (
                     <div className="ep-ingredient-declaration">
                       <p className="ep-ingredient-source">Ingredients <span className="ep-ingredient-count">{product.ingredients.length}</span></p>
@@ -2093,6 +2095,7 @@ export default function ProductDetailPage() {
             <details className="ep-hero-disclosure"><summary className="focus-ring">Allergens <ChevronDown size={16} aria-hidden="true" /></summary><div>
 <div className="ep-allergen-unified" id="product-allergen-intelligence-slot" data-allergen-facts={JSON.stringify(allergenFacts)} />
                 <div className="ep-allergen-fallback"><ProductAllergenDisclosure facts={allergenFacts} /></div>
+                <CustomerIngredientReview review={hostFacts?.ingredientReview || product.hostSubmission?.ingredientReview} />
             </div></details>
             <details className="ep-hero-disclosure"><summary className="focus-ring">Nutrition facts <ChevronDown size={16} aria-hidden="true" /></summary><div>
 {[

@@ -11,6 +11,8 @@ const listingPacketSchema = new mongoose.Schema({
   packet: { type: mongoose.Schema.Types.Mixed, required: true },
   // Last Super Admin-approved content. Never expose a pending Host revision.
   publishedPacket: { type: mongoose.Schema.Types.Mixed, default: null },
+  // Last approved ingredient review only. Never supplied by the Host or public projection.
+  ingredientIntelligenceReview: { type: mongoose.Schema.Types.Mixed, default: null },
   publishedTitle: { type: String, default: '' },
   publishedType: { type: String, default: '' },
   publishedRevision: { type: Number, default: 0 },

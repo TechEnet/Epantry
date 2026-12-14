@@ -141,3 +141,29 @@ export async function getPublicHostListing(id) {
 export async function importHostListingRemoteImage(sourceUrl) {
   return write('post', '/host/listing-packets/import-image', { sourceUrl })
 }
+
+// M3 preview is read-only but uses POST + CSRF to avoid putting declarations in URLs.
+export async function previewHostIngredientIntelligence(packet, onlineReferenceName = null) {
+  return write('post', '/host/listing-packets/ingredient-intelligence/preview', { packet, ...(onlineReferenceName?{onlineReferenceName}:{}) })
+}
+export async function getAdminListingIngredientIntelligence(id) {
+  return unwrap(await apiClient.get(`/admin/host-listing-packets/${encodeURIComponent(id)}/ingredient-intelligence`))
+}
+export async function searchIngredientReviewCandidates(params) {
+  return unwrap(await apiClient.get('/admin/ingredient-intelligence/candidates', { params }))
+}
+export async function searchIngredientMaster(params) {
+  return unwrap(await apiClient.get('/admin/ingredient-intelligence/master', { params }))
+}
+export async function reviewIngredientCandidate(data) {
+  return write('post', '/admin/ingredient-intelligence/candidates/review', data)
+}
+export async function saveIngredientMasterAlias(data) {
+  return write('post', '/admin/ingredient-intelligence/master/aliases', data)
+}
+export async function saveIngredientMasterParent(data) {
+  return write('post', '/admin/ingredient-intelligence/master/parent', data)
+}
+export async function createMasterAllergenDraft(data) {
+  return write('post', '/admin/ingredient-intelligence/master/allergen-draft', data)
+}

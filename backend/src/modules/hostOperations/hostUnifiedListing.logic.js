@@ -1,3 +1,4 @@
+import { declarationFields, normalizeIngredientDeclaration } from '../foodIntelligence/ingredientListing.service.js'
 // M2 listing packet validation and estimates. This module has no database or HTTP side effects.
 // Publication, Admin decisions, and operational offer creation are intentionally M3 responsibilities.
 export const LISTING_TYPES = Object.freeze(['grocery', 'brand_recipe', 'kitchen_recipe', 'prepared_food'])
@@ -70,6 +71,7 @@ export function normalizeListingPacket(raw = {}) {
   const ingredients = recipeAllowed ? list(input.ingredients, 100).map((item) => ({
     name: text(item?.name, 200),
     canonicalIngredientId: text(item?.canonicalIngredientId, 80),
+    ...declarationFields(item),
     imageUrl: cleanUrl(item?.imageUrl),
     ...(item?.imageOrigin === 'catalog' || item?.imageOrigin === 'host' ? { imageOrigin: item.imageOrigin } : {}),
     ...(item?.imageAutoFillDisabled === true ? { imageAutoFillDisabled: true } : {}),
@@ -126,6 +128,7 @@ export function normalizeListingPacket(raw = {}) {
     unitsPerPack: type === 'grocery' ? finiteNonnegative(input.unitsPerPack) : null,
     servingSize: type === 'grocery' ? text(input.servingSize, 100) : '',
     // Preserve package-label evidence submitted in the Host's grocery form.
+    ...(type === 'grocery' && Array.isArray(input.groceryIngredientDeclarations) ? { groceryIngredientDeclarations: input.groceryIngredientDeclarations.slice(0,100).map(item => normalizeIngredientDeclaration(item)).filter(Boolean) } : {}),
     labelDeclaration: {
       ingredients: type === 'grocery' ? text(input.labelDeclaration?.ingredients, 3000) : '',
       allergens: type === 'grocery' ? text(input.labelDeclaration?.allergens, 3000) : '',

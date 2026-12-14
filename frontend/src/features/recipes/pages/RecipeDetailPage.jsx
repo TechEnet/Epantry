@@ -1,3 +1,4 @@
+import { CustomerIngredientReview, IngredientComposition, ingredientAtlasHref } from '../../foodIntelligence/components/CustomerIngredientReview'
 import { useDetailSeo, seoPath, seoDescription, buildRecipeSchema } from '../../seo/pageSeo'
 import {
   ArrowRight,
@@ -829,7 +830,7 @@ function getRecipeSheetFacts(foodIntelligence, hostSubmission, hostListingMode) 
 }
 
 function RecipeHeroFoodFacts({ description, foodIntelligence, hostSubmission, hostListingMode }) {
-  const { nutritionRows, allergenRows, dietaryRows, nutritionBasis, allergenStatement, dietaryLabel } =
+  const { nutritionRows, allergenRows, dietaryRows, nutritionBasis, allergenStatement, dietaryLabel, dietaryBadge } =
     getRecipeSheetFacts(foodIntelligence, hostSubmission, hostListingMode)
 
   const panels = [
@@ -855,6 +856,7 @@ function RecipeHeroFoodFacts({ description, foodIntelligence, hostSubmission, ho
       label: 'Allergens',
       content: <>
         {allergenStatement ? <p>{allergenStatement}</p> : null}
+        {hostListingMode && <CustomerIngredientReview review={hostSubmission?.ingredientReview} />}
         {allergenRows.length ? (
           <dl>{allergenRows.map((item, index) => (
             <div key={`${item.name}-${index}`}><dt>{item.name}</dt><dd>{item.status}</dd></div>
@@ -864,10 +866,17 @@ function RecipeHeroFoodFacts({ description, foodIntelligence, hostSubmission, ho
     },
     {
       label: 'Dietary',
-      content: dietaryLabel ? <p>{dietaryLabel}</p> : dietaryRows.length ? (
+      content: dietaryLabel ? <div className="flex items-center gap-2.5 text-[#173F35]">
+        {dietaryBadge && <span role="img" aria-label={dietaryBadge.kind === 'veg' ? 'Vegetarian symbol' : 'Non-vegetarian symbol'} className={`grid h-6 w-6 shrink-0 place-items-center rounded-[3px] border-2 ${dietaryBadge.kind === 'veg' ? 'border-[#16803D]' : 'border-[#8B3F27]'}`}>
+          {dietaryBadge.kind === 'veg' ? <span className="h-3 w-3 rounded-full bg-[#16803D]" /> : <span className="h-0 w-0 border-x-[6px] border-b-[11px] border-x-transparent border-b-[#8B3F27]" />}
+        </span>}{dietaryLabel}
+      </div> : dietaryRows.length ? (
         <dl>{dietaryRows.map((item, index) => (
           <div key={`${item?.ruleKey || item?.key || 'dietary'}-${index}`}>
-            <dt>{recipeDetailLabel(item?.label || item?.ruleKey || item?.key) || 'Dietary suitability'}</dt>
+            <dt className="flex items-center gap-2">
+              {String(item?.outcome || item?.status || '').toLowerCase() === 'eligible' && resolveRecipeDietaryBadge({ dietary: [item] })?.kind === 'nonveg' && <span role="img" aria-label="Non-vegetarian symbol" className="grid h-5 w-5 shrink-0 place-items-center rounded-[2px] border-2 border-[#8B3F27]"><span className="h-0 w-0 border-x-[5px] border-b-[9px] border-x-transparent border-b-[#8B3F27]" /></span>}
+              {recipeDetailLabel(item?.label || item?.ruleKey || item?.key) || 'Dietary suitability'}
+            </dt>
             <dd>{recipeDetailLabel(item?.status || item?.outcome || 'Not declared')}</dd>
           </div>
         ))}</dl>
@@ -2098,7 +2107,7 @@ export default function RecipeDetailPage() {
   // No fuzzy guess is automatically accepted; only one unique exact name/alias
   // match (including an explicitly written parenthetical ingredient name).
   useEffect(() => {
-    if (!canUseCustomerFeatures) return undefined
+    if (!canUseCustomerFeatures || hostListingMode) return undefined
     let active = true
     const names = [...new Set(rawIngredientRows
       .filter((ingredient) => !getRecipeIngredientCanonicalId(ingredient))
@@ -2143,14 +2152,14 @@ export default function RecipeDetailPage() {
       }
     })
     return () => { active = false }
-  }, [rawIngredientRows, canUseCustomerFeatures])
+  }, [rawIngredientRows, canUseCustomerFeatures, hostListingMode])
 
   const ingredientRows = useMemo(() => rawIngredientRows.map((ingredient) => {
     if (getRecipeIngredientCanonicalId(ingredient)) return ingredient
     const key = catalogNameKey(getRecipeIngredientName(ingredient))
-    const canonicalIngredientId = confirmedIngredientIds[key] || catalogRecoveredIds[key]
+    const canonicalIngredientId = confirmedIngredientIds[key] || (!hostListingMode ? catalogRecoveredIds[key] : '')
     return canonicalIngredientId ? { ...ingredient, canonicalIngredientId } : ingredient
-  }), [rawIngredientRows, confirmedIngredientIds, catalogRecoveredIds])
+  }), [rawIngredientRows, confirmedIngredientIds, catalogRecoveredIds, hostListingMode])
 
   const [ingredientAvailability, setIngredientAvailability] = useState({ key: '', rows: {}, error: '' })
   const [ingredientAvailabilityRetry, setIngredientAvailabilityRetry] = useState(0)
@@ -7623,6 +7632,10 @@ export default function RecipeDetailPage() {
                       ingredient,
                     )
 
+                  const atlasReference = identity.id || identity.slug || canonicalIngredientId || identity.name || 'ingredient'
+                  const atlasListingId = hostListingMode ? data?.hostSubmission?.id || '' : ''
+                  const atlasPath = ingredientAtlasHref(atlasReference, atlasListingId)
+
                   const pantryLine =
                     pantryByIngredientId.get(
                       canonicalIngredientId,
@@ -7682,7 +7695,7 @@ export default function RecipeDetailPage() {
 
                       <div className="epantry-prep-identity min-w-0 flex-1">
                       <Link
-                        to={`/ingredients/${encodeURIComponent(identity.id || identity.slug || identity.name || 'ingredient')}`}
+                        to={atlasPath}
                         className="epantry-prep-photo group/ingredient relative grid h-10 w-10 shrink-0 place-items-center overflow-hidden rounded-lg border border-[#DCE0CF] bg-[#F7F6F2] text-[#173F35] transition duration-200 hover:scale-[1.05] hover:border-[#C86C42] hover:shadow-md focus-visible:outline-2 focus-visible:outline-[#C86C42]"
                         aria-label={`Explore ${identity.name || 'ingredient'} details`}
                         title={`Explore ${identity.name || 'ingredient'}`}
@@ -7695,9 +7708,9 @@ export default function RecipeDetailPage() {
                       <div className="epantry-prep-name min-w-0">
                         <div className="epantry-prep-name-line flex flex-wrap items-center gap-1.5 sm:gap-2">
                           <h3 className="text-[13px] font-semibold leading-tight text-[#202421] sm:text-base sm:leading-normal">
-                            {identity.name ||
-                              'Canonical ingredient'}
+                            <Link to={atlasPath} className="text-inherit hover:underline underline-offset-4">{identity.name || 'Canonical ingredient'}</Link>
                           </h3>
+                          <IngredientComposition node={ingredient.ingredientReview} key={`${atlasReference}:${atlasListingId}`} preview reference={canonicalIngredientId || atlasReference} listingId={atlasListingId} name={identity.name} />
 
                           {canUseCustomerFeatures && pantryStatus !== 'uncertain' && (
                             <span

@@ -1,3 +1,4 @@
+import { HostIngredientIntelligencePanel } from "../components/IngredientIntelligencePanel";
 import {
   lazy,
   Suspense,
@@ -2283,6 +2284,8 @@ function IngredientNameInput({ ingredient, onChange, className }) {
           onChange({
             name: event.target.value,
             canonicalIngredientId: "",
+            originalEnteredName: "",
+            components: [], compositionConfirmed: false,
             ...(ingredientPhotoNameKey(event.target.value) !== ingredientPhotoNameKey(ingredient.name)
               ? { imageAutoFillDisabled: false,
                   ...(ingredient.imageOrigin === "catalog" ? { imageUrl: "", imageOrigin: "" } : {}) }
@@ -2304,7 +2307,7 @@ function IngredientNameInput({ ingredient, onChange, className }) {
                   // A photo suggestion does not replace the recipe ingredient's name
                   // or claim an unverified canonical ingredient identity.
                   ...(match.kind === "canonical"
-                    ? { name: match.canonicalName, canonicalIngredientId: match.id }
+                    ? { name: match.canonicalName, originalEnteredName: ingredient.originalEnteredName || ingredient.name, canonicalIngredientId: match.id, components: [], compositionConfirmed: false }
                     : { ...(match.id ? { canonicalIngredientId: match.id } : {}) }),
                   ...((!ingredient.imageUrl || ingredient.imageOrigin === "catalog") && match.imageUrl
                     ? { imageUrl: match.imageUrl, imageOrigin: "catalog", imageAutoFillDisabled: false }
@@ -5818,6 +5821,7 @@ function HostUnifiedListingEditor() {
                       </div>
                     ))}
                   </div>
+                  <HostIngredientIntelligencePanel form={form} onChange={patch} disabled={locked || busy || loading} />
                   <div className="uel-cost-total" aria-live="polite">
                     <span>
                       <strong>Ingredient total:</strong>{" "}
@@ -5920,6 +5924,7 @@ function HostUnifiedListingEditor() {
                   </button>
                 </section>
               )}
+              {!isRecipe && <HostIngredientIntelligencePanel form={form} onChange={patch} disabled={locked || busy || loading} />}
             </fieldset>
             <fieldset
               disabled={busy || loading}

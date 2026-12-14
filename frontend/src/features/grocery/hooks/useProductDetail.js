@@ -33,7 +33,7 @@ function managedListingId(slug) {
 function hasFoodFacts(facts) {
   return Boolean(facts && (facts.nutrition?.nutrients?.length ||
     facts.nutrition?.basis || facts.nutrition?.servingSize || facts.allergens?.length ||
-    facts.ingredientDeclarationText || facts.allergenStatement || facts.claimsText || facts.dietary))
+    facts.ingredientDeclarationText || facts.allergenStatement || facts.claimsText || facts.dietary || facts.ingredientReview))
 }
 
 async function recoverManagedFoodFacts(product, slug) {

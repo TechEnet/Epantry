@@ -51,7 +51,8 @@ export function publicHostFoodFacts(packet = {}) {
   })
   const allergens = (Array.isArray(packet.allergens) ? packet.allergens : []).flatMap(item => {
     const allergenKey = text(item?.key)
-    const relationType = text(item?.relationship)
+    const rawType = text(item?.relationship)
+    const relationType = rawType === 'does_not_contain' ? 'unknown' : rawType
     return allergenKey && ['contains', 'may_contain', 'does_not_contain', 'unknown'].includes(relationType)
       ? [{ allergenKey, relationType }] : []
   })
@@ -122,7 +123,7 @@ export function publicListing(record) {
       carbohydrateG: packet.nutrition.carbohydrateG, fatG: packet.nutrition.fatG,
       fiberG: packet.nutrition.fiberG, sugarG: packet.nutrition.sugarG, sodiumMg: packet.nutrition.sodiumMg,
     } : null,
-    allergens: packet.allergens || [], dietary: packet.dietary || '',
+    allergens: (Array.isArray(packet.allergens) ? packet.allergens : []).map(item => ({ key: String(item?.key || ''), relationship: item?.relationship === 'does_not_contain' ? 'unknown' : item?.relationship })), dietary: packet.dietary || '',
     offer: commercial ? {
       declaredPrice: packet.selling?.salePrice ?? null,
       ...(approved.type === 'grocery' ? { declaredListPrice: packet.selling?.listPrice ?? null } : {}),

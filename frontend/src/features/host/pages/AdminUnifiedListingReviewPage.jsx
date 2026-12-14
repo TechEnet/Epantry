@@ -1,3 +1,4 @@
+import { AdminIngredientReviewPanel } from "../components/IngredientIntelligencePanel"
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import {
@@ -8,6 +9,7 @@ import {
 import AdminShell from '../../admin/components/AdminShell'
 import {
   listAdminHostListingPackets,
+  getAdminListingIngredientIntelligence,
   reviewAdminHostListingPacket,
 } from '../services/hostUnifiedListing.service'
 
@@ -186,6 +188,24 @@ export default function AdminUnifiedListingReviewPage() {
   const imageRows = packet.images || []
   const awaitingDecision = selected?.status === 'submitted_for_review'
   const postalCodes = packet.delivery?.postalCodes || []
+  const [ingredientReview, setIngredientReview] = useState({ key: '', preview: null, reviewHash: '', error: '', loading: false })
+  const [ingredientAcknowledged, setIngredientAcknowledged] = useState(false)
+  const [ingredientRefresh, setIngredientRefresh] = useState(0)
+  const ingredientReviewKey = selected ? `${selected.id}:${selected.reviewRevision}:${selected.updatedAt}:${ingredientRefresh}` : ''
+  useEffect(() => {
+    setIngredientAcknowledged(false)
+    if (!selected?.id) return undefined
+    let alive = true
+    setIngredientReview({ key: ingredientReviewKey, preview: null, reviewHash: '', error: '', loading: true })
+    getAdminListingIngredientIntelligence(selected.id).then(result => {
+      if (alive) setIngredientReview({ key: ingredientReviewKey, preview: result.preview, reviewHash: result.reviewHash, error: '', loading: false })
+    }).catch(cause => {
+      if (alive) setIngredientReview({ key: ingredientReviewKey, preview: null, reviewHash: '', error: getError(cause), loading: false })
+    })
+    return () => { alive = false }
+  }, [selected?.id, ingredientReviewKey])
+  const ingredientReviewReady = ingredientReview.key === ingredientReviewKey && Boolean(ingredientReview.reviewHash) && ingredientAcknowledged && !ingredientReview.preview?.unsupportedAbsence?.length && !ingredientReview.preview?.reviewBlockers?.length
+
 
   // Always close the playback dialog when switching to another submission.
   useEffect(() => { setVideoOpen(false) }, [selected?.id])
@@ -198,6 +218,7 @@ export default function AdminUnifiedListingReviewPage() {
 
   async function decide(decision) {
     if (!selected || busy || !awaitingDecision) return
+    if (decision === 'approved' && !ingredientReviewReady) { setError('Review ingredient and allergen information before approving.'); return }
     if (decision !== 'approved' && note.trim().length < 5) {
       setError('Explain the correction or rejection in at least five characters.')
       return
@@ -210,6 +231,7 @@ export default function AdminUnifiedListingReviewPage() {
         decision,
         note: note.trim(),
         section: decision === 'changes_requested' ? section : '',
+        ...(decision === 'approved' ? { ingredientReviewHash: ingredientReview.reviewHash, ingredientReviewAcknowledged: true } : {}),
       })
       setSuccess(result?.sellingActivated
         ? `${selected.title} approved and ready for customers. Its product, pack, price, stock and delivery were activated together.`
@@ -412,6 +434,7 @@ export default function AdminUnifiedListingReviewPage() {
           </details>
         </section>
 
+        <AdminIngredientReviewPanel preview={ingredientReview.key === ingredientReviewKey ? ingredientReview.preview : null} error={ingredientReview.key === ingredientReviewKey ? ingredientReview.error : ''} loading={ingredientReview.key !== ingredientReviewKey || ingredientReview.loading} acknowledged={ingredientReviewReady} onAcknowledge={setIngredientAcknowledged} onRefresh={() => {setIngredientAcknowledged(false);setIngredientRefresh(n=>n+1)}} awaitingDecision={awaitingDecision} />
         {awaitingDecision && <section className="min-w-0 border-b border-[#DDE3DB] bg-[#FFF3EA] px-4 py-6 sm:px-6 sm:py-7 lg:px-8">
           <StepHeading number={isRecipeListing ? "07" : "05"} title="Make a decision" />
           <div className="mt-4 grid min-w-0 gap-4 lg:grid-cols-[minmax(0,1.5fr)_minmax(220px,.8fr)] lg:gap-6">
@@ -424,7 +447,7 @@ export default function AdminUnifiedListingReviewPage() {
             </div>
           </div>
           <div className="mt-4 flex flex-wrap gap-2.5">
-            <button type="button" disabled={busy} onClick={() => decide('approved')} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-lg bg-[#165A3C] px-5 text-[16px] font-semibold text-white transition hover:bg-[#0D452D] disabled:opacity-60"><CheckCircle2 size={18} aria-hidden="true" /> {(selected.type === 'grocery' || selected.type === 'prepared_food' || (selected.type === 'kitchen_recipe' && packet.sellReadyMade)) ? 'Approve & enable selling' : 'Approve listing'}</button>
+            <button type="button" disabled={busy || !ingredientReviewReady} onClick={() => decide('approved')} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-lg bg-[#165A3C] px-5 text-[16px] font-semibold text-white transition hover:bg-[#0D452D] disabled:opacity-60"><CheckCircle2 size={18} aria-hidden="true" /> {(selected.type === 'grocery' || selected.type === 'prepared_food' || (selected.type === 'kitchen_recipe' && packet.sellReadyMade)) ? 'Approve & enable selling' : 'Approve listing'}</button>
             <button type="button" disabled={busy} onClick={() => decide('changes_requested')} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-lg border border-[#CFA994] bg-white px-5 text-[16px] font-semibold text-[#875039] transition hover:bg-[#FFE8D8] disabled:opacity-60"><FileText size={18} aria-hidden="true" /> Request changes</button>
             <button type="button" disabled={busy} onClick={() => decide('rejected')} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-lg border border-[#E9C3C0] bg-[#FFF8F7] px-5 text-[16px] font-semibold text-[#A13F43] transition hover:bg-[#FCE6E5] disabled:opacity-60"><XCircle size={18} aria-hidden="true" /> Reject</button>
           </div>

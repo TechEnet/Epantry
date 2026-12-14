@@ -63,6 +63,7 @@ export function hostListingAsRecipe(listing) {
       // ingredient name. Approval alone never creates a canonical identity.
       canonicalIngredientId: /^[a-f\d]{24}$/i.test(text(line.canonicalIngredientId))
         ? text(line.canonicalIngredientId) : null,
+      ingredientReview: line.ingredientReview || null,
       quantity: finite(line.quantity) ?? text(line.quantity), unit: text(line.unit),
       preparationState: text(line.preparationState), optional: line.role === 'optional',
       scalingRule: line.scalingRule || 'proportional',
@@ -98,7 +99,7 @@ export function hostListingAsGrocery(listing) {
     relationType: text(typeof a === 'string' ? 'unknown' : (a.relationship || a.relationType || 'unknown')),
   })).filter(a => a.allergenKey)
   return {
-    isHostListing: true, hostSubmission: listing,
+    isHostListing: true, hostSubmission: listing, hostFoodFacts: listing.foodFacts || null,
     slug: hostPrettySlug(listing),
     displayName: text(listing.title), description: text(listing.description),
     images, image: images[0] || null,
@@ -114,7 +115,7 @@ export function hostListingAsGrocery(listing) {
     barcode: text(listing.barcode), gtin: text(listing.barcode),
     ingredientDeclarationText: text(listing.ingredientDeclarationText),
     ingredients: (listing.ingredients || []).map(a => ({ displayName: text(a.name), percentage: null })),
-    allergenStatement: allergens.map(a => `${readable(a.allergenKey)}: ${readable(a.relationType)}`).join(' · '),
+    allergenStatement: text(listing.foodFacts?.allergenStatement) || allergens.map(a => `${readable(a.allergenKey)}: ${readable(a.relationType)}`).join(' · '),
     allergens,
     nutrition: { basis: text(nutrition.basis), servingSize: /^\s*(\d+(?:\.\d+)?)\s*(kg|g|ml|l|piece)\s*$/i.test(text(listing.servingSize)) ? { value: Number(text(listing.servingSize).match(/\d+(?:\.\d+)?/)[0]), unit: text(listing.servingSize).match(/(kg|g|ml|l|piece)\s*$/i)[1].toLowerCase() } : null, nutrients: keys
       .filter(([key]) => finite(nutrition[key]) !== null)

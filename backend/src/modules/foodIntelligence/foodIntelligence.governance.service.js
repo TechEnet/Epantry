@@ -253,6 +253,12 @@ export async function activateIngredientRelation(
       ),
   })
 
+  const source = await EvidenceSource.findById(relation.evidenceSourceId).lean()
+  if (relation.evidenceState === 'verified_source' && (!source || source.evidenceState !== 'verified_source' ||
+      source.entityType !== 'ingredient' || String(source.entityId) !== String(relation.canonicalIngredientId))) {
+    throw new ApiError(409, 'Verified ingredient-specific evidence is required before activation.')
+  }
+
   const conflictingActive =
     await IngredientRelation
       .findOne({

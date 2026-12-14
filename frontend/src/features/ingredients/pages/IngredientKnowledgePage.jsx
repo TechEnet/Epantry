@@ -1,8 +1,9 @@
+import { IngredientCompositionContent, hasCompositionData } from '../../foodIntelligence/components/CustomerIngredientReview'
 import { useDetailSeo, seoPath, seoDescription } from '../../seo/pageSeo'
 import { useEffect, useMemo, useState } from 'react'
 import { Link, useParams, useSearchParams } from 'react-router-dom'
 import {
-  ArrowLeft, ArrowUpRight, BookOpen, ChevronDown, ChevronLeft, ChevronRight,
+  ArrowUpRight, BookOpen, ChevronDown, ChevronLeft, ChevronRight,
   Globe2, Leaf, MapPin, Search, ShoppingBag, SlidersHorizontal, Sprout,
 } from 'lucide-react'
 import { getIngredientKnowledge } from '../services/ingredientKnowledge.service'
@@ -210,6 +211,7 @@ export default function IngredientKnowledgePage() {
 
   const ingredient = data?.identity || {}
   const name = ingredient.displayName || ingredient.name || 'Ingredient'
+  const geographyReference = data?.geographyReference
   useDetailSeo({
     title: `${name} – Ingredient Atlas`,
     description: seoDescription(data?.overview, `Explore ${name}, related recipes and ingredient information on EPANTRY.`),
@@ -244,11 +246,15 @@ export default function IngredientKnowledgePage() {
   const locationRows = locationView === 'regions' ? regionLocations : countryLocations.map(place => ({ ...place, region: '' }))
   const visibleLocations = locationRows.slice(locationIndex, locationIndex + 5)
   const sources = (data?.sources || []).filter(source => Boolean(source?.url))
+  const composition = data?.composition
+  const showComposition = hasCompositionData(composition)
+  const showMarketplace = products.length > 0 || ingredient.catalogMatched === true
   let sectionCounter = 0
   const indexes = {
+    composition: showComposition ? ++sectionCounter : null,
     locations: ++sectionCounter,
     varieties: varieties.length ? ++sectionCounter : null,
-    products: products.length ? ++sectionCounter : null,
+    products: showMarketplace ? ++sectionCounter : null,
     dishes: ++sectionCounter,
   }
 
@@ -267,11 +273,6 @@ export default function IngredientKnowledgePage() {
         }
       `}</style>
       <div className="page-shell max-w-[1400px] pb-10 pt-3 sm:pt-6">
-        {listingId ? (
-          <Link to={`/explore/host-listings?item=${encodeURIComponent(listingId)}`} style={{ color: C.ink, WebkitTextFillColor: C.ink }} className="inline-flex min-h-10 items-center gap-2 text-[14px] font-semibold transition hover:underline hover:underline-offset-4">
-            <ArrowLeft size={17} aria-hidden="true" />Back to Host listing
-          </Link>
-        ) : null}
 
         {loading ? (
           <div className="mt-6 space-y-5" role="status" aria-label="Loading ingredient information">
@@ -293,7 +294,7 @@ export default function IngredientKnowledgePage() {
                   <p className="inline-flex items-center gap-2 text-[13px] font-bold text-[#173F35]">
                     <Sprout size={17} aria-hidden="true" />Ingredient Atlas
                   </p>
-                  <h1 className="atlas-title mt-2 break-words text-[34px] font-bold leading-[1.08] tracking-[-.045em] text-[#173F35] sm:text-[52px]">{name}</h1>
+                  <h1 className="atlas-title mt-2 break-words text-[34px] font-bold leading-[1.08] tracking-[-.045em] text-[#173F35] sm:text-[52px]">{name}</h1>{geographyReference?.id && geographyReference.id !== ingredient.id && <p className="mt-2 text-sm text-[#53635A]">Production and overview reference: {geographyReference.name}</p>}
                   {ingredient.aliases?.length ? <p className="mt-2 text-[14px] leading-5 text-[#394F45]">Also known as {ingredient.aliases.slice(0, 5).join(' · ')}</p> : null}
                   </div>
                   {data.overview || sources.length ? <div className="flex flex-1 flex-col justify-center px-5 py-5 sm:px-8 sm:py-7">
@@ -338,6 +339,15 @@ export default function IngredientKnowledgePage() {
               {!ingredient.catalogMatched ? <div className="border-t border-[#E6D1C4] bg-[#FFF0E5] px-5 py-3 text-[14px] text-[#805844] sm:px-8">No catalog match yet.</div> : null}
             </header>
 
+            {showComposition && (
+              <section className="mt-7 overflow-hidden border border-[#D7DDCF] sm:mt-9" aria-label="Ingredients and allergens">
+                <SectionHeading index={indexes.composition} eyebrow="What's inside" title="Ingredients & allergens" />
+                <div className="bg-[#F7F6F2] px-4 py-5 sm:px-7 sm:py-6">
+                  <IngredientCompositionContent node={composition} layout="atlas" listingId={composition.scope==='listing'?composition.listingId:''} />
+                </div>
+              </section>
+            )}
+
             {/* Only independently sourced ingredient production or origin locations appear here. */}
             <section className="mt-7 overflow-hidden border border-[#D7DDCF] sm:mt-9" aria-label="Ingredient geography and dishes">
                 <SectionHeading
@@ -372,6 +382,7 @@ export default function IngredientKnowledgePage() {
                 </div>
               </section>
 
+
             {varieties.length ? (
               <section className="mt-7 overflow-hidden border border-[#D7DDCF] sm:mt-9" aria-label="Ingredient types">
                 <SectionHeading index={indexes.varieties} eyebrow="Ingredient varieties" title={`${name} Types & Varieties`} count={varieties.length} />
@@ -390,10 +401,10 @@ export default function IngredientKnowledgePage() {
               </section>
             ) : null}
 
-            {products.length ? (
+            {showMarketplace ? (
               <section className="mt-7 sm:mt-9" aria-label="Ingredient products">
                 <SectionHeading index={indexes.products} eyebrow="EPANTRY marketplace" title={`${name} Products`} count={products.length} />
-                <div className="mt-5 grid grid-cols-2 gap-x-3 gap-y-6 md:grid-cols-4 md:gap-x-6 md:gap-y-8">{visibleProducts.map(item => <ProductTile key={item.id} item={item} />)}</div>
+                {products.length ? <div className="mt-5 grid grid-cols-2 gap-x-3 gap-y-6 md:grid-cols-4 md:gap-x-6 md:gap-y-8">{visibleProducts.map(item => <ProductTile key={item.id} item={item} />)}</div> : <p className="mt-4 border-l-[3px] border-[#C56C42] bg-[#F7F6F2] px-4 py-3 text-[15px] text-[#526A5F]">No marketplace products available yet.</p>}
                 <CollectionMore visible={visibleProducts.length} total={products.length} onMore={() => setProductPages(current => current + 1)} label="products" />
               </section>
             ) : null}

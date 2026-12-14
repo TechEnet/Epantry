@@ -1,4 +1,12 @@
 import { Router } from 'express'
+import { rateLimit } from 'express-rate-limit'
+import { previewListingIngredients, stageUnknownIngredients, reviewFingerprint, reviewSnapshot, exactIdentityRows, bindListingIngredientIdentities, declarationBoundsValid } from '../foodIntelligence/ingredientListing.service.js'
+import { readCustomerIngredientReview } from '../foodIntelligence/ingredientCustomer.service.js'
+import { ingredientIntelligenceKey } from '../foodIntelligence/ingredientIntelligence.service.js'
+import { Allergen, IngredientRelation } from '../foodIntelligence/foodIntelligence.models.js'
+import { createIngredientRelationDraft } from '../foodIntelligence/foodIntelligence.governance.service.js'
+import { createCanonicalIngredient, createEvidenceSource, updateCanonicalIngredient } from '../catalog/catalog.governance.service.js'
+import { normalizeCatalogSlug } from '../catalog/catalog.constants.js'
 import mongoose from 'mongoose'
 import { createHash } from 'node:crypto'
 import { rejectPrivilegedImpersonation } from '../admin/adminSafety.middleware.js'
@@ -9,7 +17,7 @@ import { ApiError } from '../../utils/ApiError.js'
 import { authenticateSession, loadCurrentUser, requireActiveAccount, requireCsrfToken, requireMfaAssurance, requireRecentMfaAuthentication } from '../auth/auth.middleware.js'
 import { requireHostAccess } from '../auth/authorization.middleware.js'
 import { sensitiveResponseNoStoreMiddleware } from '../../middlewares/security.middleware.js'
-import { CanonicalIngredient } from '../catalog/catalog.models.js'
+import { CanonicalIngredient, EvidenceSource } from '../catalog/catalog.models.js'
 import { HostUnifiedListingPacket } from './hostUnifiedListing.models.js'
 import { ProductVersion, Brand, Pack, ProductVariant, ProductFamily } from '../catalog/catalog.models.js'
 import { BrandAuthorityGrant } from '../brands/brandAuthority.models.js'
@@ -30,7 +38,7 @@ import { assertEuTraderReady, publicTrader } from '../dsa/dsa.trader.service.js'
 import { DsaTraderProfile } from '../dsa/dsa.models.js'
 import { needsCommercialPublication, publishApprovedListingForSale } from './hostUnifiedListing.autoPublish.service.js'
 
-import { loadRecipeIngredientIdentities, resolveIngredientIdentity, syncApprovedRecipeIngredientIdentities } from './hostRecipeIngredientIdentity.service.js'
+import { syncApprovedRecipeIngredientIdentities } from './hostRecipeIngredientIdentity.service.js'
 
 const router = Router()
 const SECTIONS = new Set(['details', 'media', 'ingredients', 'steps', 'nutrition', 'selling', 'delivery'])
@@ -171,6 +179,7 @@ async function cleanIncoming(raw, workspace, submit = false, ownerUserId, sessio
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) problem('Provide a listing object.')
   if ((raw.ingredients?.length || 0) > 100 || (raw.steps?.length || 0) > 75 || (raw.images?.length || 0) > 12) problem('Too many ingredients, steps or photos in this listing.')
   if (JSON.stringify(raw).length > 180000) problem('Listing packet exceeds the size limit.')
+  if (!declarationBoundsValid(raw)) problem('Ingredient declarations exceed the permitted depth or count. Maximum 500 total nodes, 100 per level and depth 10.')
   const codes = raw.delivery?.postalCodes
   if (Array.isArray(codes) && codes.some((value) => !/^[1-9][0-9]{5}$/.test(String(value).trim()))) problem('Enter only valid six-digit delivery pincodes.')
   const extra = raw.delivery?.extraPostalCodes
@@ -224,6 +233,22 @@ router.post('/host/listing-packets/video-upload-intent', ...writeSecurity, wrap(
   try { respond(res, { uploadIntent: createHostListingVideoUploadIntent({ userId: actor(req) }) }) }
   catch (error) { problem(error?.code === 'CLOUDINARY_NOT_CONFIGURED' ? 'Video upload provider is not configured.' : 'Unable to prepare video upload.', 503) }
 }))
+
+// M3: same Host workspace and permissions, read-only preview with bounded payload.
+const ingredientPreviewLimit = rateLimit({ windowMs: 60_000, limit: 45, standardHeaders: 'draft-7', legacyHeaders: false,
+  keyGenerator: req => String(actor(req)), message: { success: false, message: 'Too many ingredient checks. Try again shortly.' } })
+router.post('/host/listing-packets/ingredient-intelligence/preview', ...readSecurity, requireCsrfToken, ingredientPreviewLimit, wrap(async (req, res) => {
+  const raw = req.body?.packet
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw) || JSON.stringify(raw).length > 180000 ||
+    !declarationBoundsValid(raw)) problem('Provide up to 100 ingredients for review.')
+  const packet = normalizeListingPacket(raw)
+  const onlineReferenceName = typeof req.body?.onlineReferenceName==='string' && req.body.onlineReferenceName.length<=120 ? req.body.onlineReferenceName : null
+  respond(res, { preview: await previewListingIngredients(mongoose.connection.db, packet, { onlineReferenceName }) })
+}))
+async function stageListingIngredientsBestEffort(packet) {
+  try { await stageUnknownIngredients(mongoose.connection.db, packet) }
+  catch (error) { console.error('[ingredient review queue]', error?.message || String(error)) }
+}
 
 // Normalize ingredient lookup only; never rewrite a Host's ingredient name,
 // quantities or canonical identity based on a visually similar product.
@@ -585,6 +610,7 @@ router.post('/host/listing-packets/:id/section-revision', ...writeSecurity, wrap
       : `Host updated food facts / selling details from ${previousStatus}.`,
   })
   await record.save()
+  await stageListingIngredientsBestEffort(record.packet)
   await notifyActiveSuperAdminsBestEffort({
     triggerType: 'host_unified_listing_submitted', reasonCode: 'host_unified_listing_submission',
     explanation: sharingSavedRecipe
@@ -615,6 +641,7 @@ router.post('/host/listing-packets/:id/submit', ...writeSecurity, wrap(async (re
   const packet = await cleanIncoming(record.packet, record.workspaceType, true, record.ownerUserId)
   await validateCatalogMatch(packet)
   await validateBrandAuthority(packet, actor(req))
+  bindListingIngredientIdentities(packet, await previewListingIngredients(mongoose.connection.db, packet))
   record.packet = packet
   record.status = 'submitted_for_review'
   record.submittedAt = new Date()
@@ -622,6 +649,7 @@ router.post('/host/listing-packets/:id/submit', ...writeSecurity, wrap(async (re
   record.correctionSection = ''
   record.reviewHistory.push({ decision: 'submitted_for_review', actorUserId: actor(req), at: new Date() })
   await record.save()
+  await stageListingIngredientsBestEffort(record.packet)
   await notifyActiveSuperAdminsBestEffort({
     triggerType: 'host_unified_listing_submitted', reasonCode: 'host_unified_listing_submission',
     explanation: `Host submitted ${record.title || 'a listing'} for review.`,
@@ -654,6 +682,7 @@ router.post('/host/listing-packets/:id/resubmit-for-selling', ...writeSecurity, 
     record.publishedTitle = record.title
     record.publishedType = record.type
   }
+  bindListingIngredientIdentities(packet, await previewListingIngredients(mongoose.connection.db, packet))
   record.packet = packet
   record.status = 'submitted_for_review'
   record.submittedAt = new Date()
@@ -663,6 +692,7 @@ router.post('/host/listing-packets/:id/resubmit-for-selling', ...writeSecurity, 
   record.reviewHistory.push({ decision: 'submitted_for_review', actorUserId: actor(req),
     at: new Date(), note: 'Resubmitted existing approved listing for one-step selling activation.' })
   await record.save()
+  await stageListingIngredientsBestEffort(record.packet)
   await notifyActiveSuperAdminsBestEffort({
     triggerType: 'host_unified_listing_submitted', reasonCode: 'host_unified_listing_submission',
     explanation: `Host requests one-step selling approval for ${record.title}.`,
@@ -727,6 +757,118 @@ router.get('/admin/host-listing-packets/:id', ...adminSecurity, superAdminOnly, 
   if (!record) problem('Listing not found.', 404)
   respond(res, { listing: serialize(record) })
 }))
+// Review the exact submitted packet; the hash binds the preview to the listing and evidence state.
+router.get('/admin/host-listing-packets/:id/ingredient-intelligence', ...adminSecurity, superAdminOnly, wrap(async (req,res) => {
+  if (!objectId(req.params.id)) problem('Invalid listing identifier.')
+  const record=await HostUnifiedListingPacket.findOne({_id:req.params.id,deletedAt:null}).lean()
+  if(!record) problem('Listing not found.',404)
+  const preview=await previewListingIngredients(mongoose.connection.db, record.packet)
+  respond(res,{preview,reviewHash:reviewFingerprint(record,preview)})
+}))
+// Existing staging collection, not another canonical database. Raw source terms stay pending until reviewed.
+const candidateKinds=['host_unknown_ingredient','editorial_identity_proposal','source_food_observation','source_ontology_term']
+const reviewText=(value,max=200)=>typeof value==='string'?value.trim().slice(0,max):''
+const escapePattern=value=>value.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')
+router.get('/admin/ingredient-intelligence/candidates', ...adminSecurity, superAdminOnly, requireAdminPermission('catalog.read'), wrap(async(req,res)=>{
+  const search=reviewText(req.query.search), kind=reviewText(req.query.kind,60)||'host_unknown_ingredient'
+  if(!candidateKinds.includes(kind)) problem('Choose a valid source type.')
+  if(kind!=='host_unknown_ingredient' && search.length<2) return respond(res,{candidates:[],searchRequired:true})
+  const filter={kind,reviewStatus:'pending',...(search?{originalName:{$regex:escapePattern(search),$options:'i'}}:{})}
+  const candidates=await mongoose.connection.db.collection('ingredientImportCandidates').find(filter,{projection:{kind:1,originalName:1,sourceName:1,sourceUri:1,externalReference:1,canonicalIngredientId:1,proposedIdentity:1,allergenProposals:1,reviewStatus:1}}).sort({_id:1}).limit(40).toArray()
+  respond(res,{candidates})
+}))
+router.get('/admin/ingredient-intelligence/master', ...adminSecurity, superAdminOnly, requireAdminPermission('catalog.read'), wrap(async(req,res)=>{
+  const search=reviewText(req.query.search)
+  const [ingredients,allergens]=await Promise.all([
+    search.length>=2?CanonicalIngredient.find({status:'active',$or:[{canonicalName:{$regex:escapePattern(search),$options:'i'}},{aliases:{$regex:escapePattern(search),$options:'i'}}]}).select('_id canonicalName slug aliases parentId').sort({canonicalName:1}).limit(40).lean():[],
+    Allergen.find({status:'active'}).select('_id key canonicalName').sort({canonicalName:1}).lean()
+  ])
+  const ingredientId=reviewText(req.query.ingredientId,80)
+  let relations=[]
+  if(objectId(ingredientId)){
+    const rows=await IngredientRelation.find({canonicalIngredientId:ingredientId,status:{$in:['draft','active']}}).sort({createdAt:-1}).limit(100).lean()
+    const evidence=await EvidenceSource.find({_id:{$in:rows.map(row=>row.evidenceSourceId).filter(Boolean)}}).select('_id entityType entityId sourceName sourceUri evidenceState metadata').lean()
+    const sources=new Map(evidence.map(row=>[String(row._id),row]))
+    relations=rows.map(row=>({...row,evidence:sources.get(String(row.evidenceSourceId))||null}))
+  }
+  respond(res,{ingredients,allergens,relations})
+}))
+router.post('/admin/ingredient-intelligence/candidates/review', ...adminWrite, superAdminOnly, requireAdminPermission('catalog.mutate'), wrap(async(req,res)=>{
+  const candidateId=reviewText(req.body?.candidateId,500), name=reviewText(req.body?.canonicalName), note=reviewText(req.body?.reason,1000)
+  const candidates=mongoose.connection.db.collection('ingredientImportCandidates')
+  const candidate=await candidates.findOne({_id:candidateId,kind:{$in:candidateKinds},reviewStatus:'pending'})
+  if(!candidate) problem('Candidate is no longer pending. Refresh the queue.',409)
+  if(note.length<10) problem('Record the evidence or reason for your review.')
+  const action=req.body?.action
+  if(action==='reject') {
+    // Editorial records support M2 hints; rejecting a source candidate must not silently disable an existing canonical identity.
+    if(candidate.kind==='editorial_identity_proposal') problem('Review editorial allergen proposals separately; do not reject the linked identity.')
+    const result=await candidates.updateOne({_id:candidateId,reviewStatus:'pending'},{$set:{reviewStatus:'rejected',reviewReason:note,reviewedByUserId:actor(req),reviewedAt:new Date()}})
+    if(!result.modifiedCount) problem('Candidate changed. Refresh the queue.',409)
+    return respond(res,{reviewed:true})
+  }
+  if(action!=='link' && action!=='create') problem('Choose link or create.')
+  if(candidate.kind==='editorial_identity_proposal') problem('Editorial identities are already imported; review their allergen proposals separately.')
+  const existing=await CanonicalIngredient.find({}).select('_id canonicalName aliases slug status').lean()
+  let identity
+  if(action==='link') {
+    identity=existing.find(row=>String(row._id)===String(req.body?.ingredientId)&&row.status==='active')
+    if(!identity) problem('Choose an active master ingredient.')
+    // A Host unknown can be explicitly reviewed as an equivalent name. External source observations remain references only.
+    if(candidate.kind==='host_unknown_ingredient'){
+      const alias=reviewText(candidate.originalName)
+      if(exactIdentityRows(existing,alias).some(row=>String(row._id)!==String(identity._id))) problem('Host name conflicts with another master identity.',409)
+      if(!exactIdentityRows([identity],alias).length) await CanonicalIngredient.updateOne({_id:identity._id,status:'active'},{$addToSet:{aliases:alias},$set:{updatedByUserId:actor(req)}})
+    }
+  } else {
+    const slug=normalizeCatalogSlug(name)
+    if(!name || !ingredientIntelligenceKey(name) || !slug || slug.length>250) problem('Enter a valid canonical ingredient name.')
+    if(exactIdentityRows(existing,name).length || existing.some(row=>row.slug===slug)) problem('That identity already exists or conflicts. Link or review the existing ingredient instead.',409)
+    const aliases=candidate.kind==='host_unknown_ingredient'&&ingredientIntelligenceKey(candidate.originalName)!==ingredientIntelligenceKey(name)?[reviewText(candidate.originalName)]:[]
+    if(aliases.some(alias=>exactIdentityRows(existing,alias).length)) problem('Host name conflicts with an existing master identity.',409)
+    const created=await createCanonicalIngredient({canonicalName:name,slug,aliases,status:'active',attributes:{ingredientIntelligence:{sourceCandidateId:candidateId,identityReviewReason:note}}},req.currentUser)
+    identity={_id:created.id,canonicalName:created.canonicalName}
+  }
+  const result=await candidates.updateOne({_id:candidateId,reviewStatus:'pending'},{$set:{reviewStatus:'linked',canonicalIngredientId:new mongoose.Types.ObjectId(String(identity._id)),reviewReason:note,reviewedByUserId:actor(req),reviewedAt:new Date()}})
+  if(!result.modifiedCount) problem('Candidate changed during review. Check the master before retrying.',409)
+  respond(res,{reviewed:true,ingredientId:String(identity._id)})
+}))
+router.post('/admin/ingredient-intelligence/master/aliases', ...adminWrite, superAdminOnly, requireAdminPermission('catalog.mutate'), wrap(async(req,res)=>{
+  const ingredientId=reviewText(req.body?.ingredientId,80), alias=reviewText(req.body?.alias)
+  if(!objectId(ingredientId) || !ingredientIntelligenceKey(alias)) problem('Choose an ingredient and a valid alias.')
+  const rows=await CanonicalIngredient.find({}).select('_id canonicalName aliases status').lean()
+  const target=rows.find(row=>String(row._id)===ingredientId&&row.status==='active')
+  if(!target) problem('Active ingredient not found.',404)
+  if(exactIdentityRows(rows,alias).some(row=>String(row._id)!==ingredientId)) problem('Alias belongs to another identity. Review the conflict.',409)
+  if(!exactIdentityRows([target],alias).length) await CanonicalIngredient.updateOne({_id:ingredientId,status:'active'},{$addToSet:{aliases:alias},$set:{updatedByUserId:actor(req)}})
+  respond(res,{saved:true})
+}))
+router.post('/admin/ingredient-intelligence/master/parent', ...adminWrite, superAdminOnly, requireAdminPermission('catalog.mutate'), wrap(async(req,res)=>{
+  const ingredientId=reviewText(req.body?.ingredientId,80), parentId=reviewText(req.body?.parentId,80)
+  if(!objectId(ingredientId)||!objectId(parentId)||ingredientId===parentId) problem('Choose a different active parent ingredient.')
+  const rows=await CanonicalIngredient.find({status:'active'}).select('_id parentId').lean()
+  const map=new Map(rows.map(row=>[String(row._id),row]));const target=map.get(ingredientId)
+  if(!target||!map.has(parentId)) problem('Choose active ingredients.')
+  if(target.parentId&&String(target.parentId)!==parentId) problem('An existing parent is assigned. Review it in the governed catalog first.',409)
+  const seen=new Set([ingredientId]);let current=parentId
+  while(current){if(seen.has(current)||!map.has(current)||seen.size>=10) problem('Invalid or circular hierarchy.',409);seen.add(current);current=String(map.get(current).parentId||'')}
+  // Existing catalog service keeps parent validation and audit attribution.
+  await updateCanonicalIngredient(ingredientId,{parentId},req.currentUser)
+  respond(res,{saved:true})
+}))
+router.post('/admin/ingredient-intelligence/master/allergen-draft', ...adminWrite, superAdminOnly, requireAdminPermission('catalog.mutate'), requireAdminPermission('trust_safety.mutate'), wrap(async(req,res)=>{
+  const ingredientId=reviewText(req.body?.ingredientId,80), allergenId=reviewText(req.body?.allergenId,80), relationType=reviewText(req.body?.relationType,30)
+  const sourceName=reviewText(req.body?.sourceName,250), sourceUri=reviewText(req.body?.sourceUri,2000), reason=reviewText(req.body?.reason,1000)
+  let url;try{url=new URL(sourceUri)}catch{}
+  if(!objectId(ingredientId)||!objectId(allergenId)||!['contains','may_contain','cross_contact'].includes(relationType)||!sourceName||!url||url.protocol!=='https:'||reason.length<20||req.body?.evidenceReviewed!==true) problem('Supply specific reviewed ingredient evidence, an HTTPS source and a reason of at least 20 characters.')
+  const [ingredient,allergen,existing]=await Promise.all([CanonicalIngredient.findOne({_id:ingredientId,status:'active'}).lean(),Allergen.findOne({_id:allergenId,status:'active'}).lean(),IngredientRelation.findOne({canonicalIngredientId:ingredientId,allergenId,relationType,status:{$in:['draft','active']}}).lean()])
+  if(!ingredient||!allergen) problem('Choose active ingredient and allergen records.')
+  if(existing) problem('A draft or active link already exists. Review the existing relationship.',409)
+  const evidence=await createEvidenceSource({entityType:'ingredient',entityId:ingredientId,sourceType:'admin_entry',sourceName,sourceUri,evidenceState:'verified_source',capturedAt:new Date(),metadata:{reviewReason:reason,scope:'specific_ingredient_allergen_claim',reviewedByUserId:String(actor(req))}},req.currentUser)
+  const relation=await createIngredientRelationDraft({canonicalIngredientId:ingredientId,allergenId,relationType,evidenceState:'verified_source',evidenceSourceId:evidence.id,effectiveFrom:null,effectiveTo:null,changeReason:reason,notes:'M3 maker reviewed evidence; independent activation required.'},req.currentUser)
+  respond(res,{relationId:String(relation._id),status:'draft'},201)
+}))
+
 // Link a Super Admin-published canonical version after its separate evidence review.
 // No Product/Pack is created, no offer is activated, and no price is trusted here.
 router.post('/admin/host-listing-packets/:id/link-catalog', ...adminWrite, superAdminOnly, wrap(async (req, res) => {
@@ -868,6 +1010,7 @@ router.post('/admin/host-listing-packets/:id/decision', ...adminWrite, superAdmi
   const reviewerId = actor(req)
   let record = null
   let commercial = false
+  let ingredientReview = null, reviewedVersion = null
   if (decision === 'approved') {
     // Review the exact submitted version. In particular, a Host revision must
     // never rewrite a previously approved version without governance.
@@ -875,6 +1018,12 @@ router.post('/admin/host-listing-packets/:id/decision', ...adminWrite, superAdmi
       status: 'submitted_for_review', deletedAt: null })
     if (!candidate) problem('Only a submitted listing can be approved. Refresh the queue.', 409)
     if (candidate.moderationStatus === 'restricted') problem('This listing is restricted by Trust & Safety and cannot be approved.', 409)
+    const preview = await previewListingIngredients(mongoose.connection.db, candidate.packet)
+    if (req.body?.ingredientReviewAcknowledged !== true || req.body?.ingredientReviewHash !== reviewFingerprint(candidate,preview)) problem('Review the current ingredient and allergen information, acknowledge unknowns, then approve.',409)
+    if (preview.reviewBlockers.length) problem('Resolve ingredient identity or actual formulation issues before approving. Review master data or request corrections.',409)
+    if (preview.unsupportedAbsence.length) problem('This review cannot certify allergen absence. Ask the Host to replace unsupported does-not-contain declarations with unknown before approving.',409)
+    ingredientReview = reviewSnapshot(preview,reviewerId,now)
+    reviewedVersion = candidate.__v ?? null
     const reviewedPacket = await cleanIncoming(candidate.packet, candidate.workspaceType, true, candidate.ownerUserId)
     // The Host should not have to re-enter the same canonical identity when
     // resubmitting an already-approved listing with a price or stock update.
@@ -898,23 +1047,24 @@ router.post('/admin/host-listing-packets/:id/decision', ...adminWrite, superAdmi
         await session.withTransaction(async () => {
           const pending = await HostUnifiedListingPacket.findOne({ _id: candidate._id,
             status: 'submitted_for_review', deletedAt: null }).session(session)
-          if (!pending || pending.moderationStatus === 'restricted' || pending.reviewRevision !== candidate.reviewRevision) {
+          if (!pending || pending.moderationStatus === 'restricted' || pending.reviewRevision !== candidate.reviewRevision || (pending.__v ?? null) !== reviewedVersion) {
             problem('Listing changed during approval. Refresh and review again.', 409)
           }
           const approvedPacket = await cleanIncoming(pending.packet, pending.workspaceType, true, pending.ownerUserId, session)
+          bindListingIngredientIdentities(approvedPacket, preview)
           await assertEuTraderReady({ ownerUserId: pending.ownerUserId, session })
           // Recheck prior catalog identity within this exact submitted revision.
           if (reviewedPacket.catalogProductVersionId) approvedPacket.catalogProductVersionId = reviewedPacket.catalogProductVersionId
           const published = await publishApprovedListingForSale({ listing: pending,
             packet: approvedPacket, reviewerId, now, session })
           record = await HostUnifiedListingPacket.findOneAndUpdate({ _id: pending._id,
-            status: 'submitted_for_review', reviewRevision: pending.reviewRevision, deletedAt: null, moderationStatus: { $ne: 'restricted' } },
+            status: 'submitted_for_review', reviewRevision: pending.reviewRevision, __v: reviewedVersion, deletedAt: null, moderationStatus: { $ne: 'restricted' } },
           { $set: { status: 'approved', reviewedAt: now, reviewedByUserId: reviewerId,
               reviewNote: note, correctionSection: '', approvedAt: now, publicSlug: publicHostSlug(pending),
-              packet: published.packet, publishedPacket: published.packet, publishedTitle: pending.title,
+              packet: published.packet, publishedPacket: published.packet, ingredientIntelligenceReview: ingredientReview, publishedTitle: pending.title,
               euTraderVerifiedAtPublication: process.env.EPANTRY_EU_MARKET_ENABLED === 'true',
               publishedType: pending.type, catalogLinkedAt: now, catalogLinkedByUserId: reviewerId },
-            $inc: { reviewRevision: 1, publishedRevision: 1 },
+            $inc: { reviewRevision: 1, publishedRevision: 1, __v: 1 },
             $push: { reviewHistory: { decision: 'approved', actorUserId: reviewerId,
               note, section: '', at: now } } },
           { new: true, runValidators: true, session })
@@ -928,16 +1078,16 @@ router.post('/admin/host-listing-packets/:id/decision', ...adminWrite, superAdmi
     // review path; they must never generate a commercial offer.
     const pendingForSlug = decision === 'approved' ? await HostUnifiedListingPacket.findOne(
       { _id: req.params.id, status: 'submitted_for_review', deletedAt: null, moderationStatus: { $ne: 'restricted' } }) : null
-    if (decision === 'approved' && !pendingForSlug) problem('This listing cannot be approved while Trust & Safety restriction is active.', 409)
+    if (decision === 'approved' && (!pendingForSlug || (pendingForSlug.__v ?? null) !== reviewedVersion)) problem('This listing cannot be approved while Trust & Safety restriction is active.', 409)
     const approvedPublicSlug = pendingForSlug ? publicHostSlug(pendingForSlug) : ''
     record = await HostUnifiedListingPacket.findOneAndUpdate(
-      { _id: req.params.id, status: 'submitted_for_review', deletedAt: null, ...(decision === 'approved' ? { moderationStatus: { $ne: 'restricted' } } : {}) },
+      { _id: req.params.id, status: 'submitted_for_review', deletedAt: null, ...(decision === 'approved' ? { moderationStatus: { $ne: 'restricted' }, __v: reviewedVersion } : {}) },
       { $set: { status: decision, reviewedAt: now, reviewedByUserId: reviewerId,
           reviewNote: note, correctionSection: decision === 'changes_requested' ? section : '',
           ...(decision === 'approved' ? { approvedAt: now, publicSlug: approvedPublicSlug,
-            publishedPacket: pendingForSlug?.packet, publishedTitle: pendingForSlug?.title,
+            publishedPacket: bindListingIngredientIdentities(structuredClone(pendingForSlug?.packet), {ingredients: ingredientReview.ingredients}), ingredientIntelligenceReview: ingredientReview, publishedTitle: pendingForSlug?.title,
             publishedType: pendingForSlug?.type } : {}) },
-        $inc: { reviewRevision: 1, ...(decision === 'approved' ? { publishedRevision: 1 } : {}) },
+        $inc: { reviewRevision: 1, __v: 1, ...(decision === 'approved' ? { publishedRevision: 1 } : {}) },
         $push: { reviewHistory: { decision, actorUserId: reviewerId, note,
           section: decision === 'changes_requested' ? section : '', at: now } } },
       { new: true, runValidators: true },
@@ -1166,12 +1316,15 @@ router.get('/public/country-discovery/:countryName', wrap(async (req, res) => {
 async function publicListingWithIngredientIdentities(record) {
   const approved = publishedHostRecord(record)
   const published = await approvedPublicProjection(record)
-  if (approved.type === 'grocery' || !published.ingredients?.length) return published
-  const original = (approved.packet?.ingredients || []).slice(0, 100)
-  const catalog = await loadRecipeIngredientIdentities(original)
-  return { ...published, ingredients: published.ingredients.map((line, index) => ({
-    ...line, canonicalIngredientId: String(resolveIngredientIdentity(original[index], catalog)?._id || ''),
-  })) }
+  const ingredientReview = await readCustomerIngredientReview(mongoose.connection.db, record)
+  let offset=0
+  const ingredients = (published.ingredients || []).map(line => {
+    const candidate = typeof line.name==='string' && line.name.trim() ? ingredientReview?.ingredients?.[offset++] : null
+    const node = candidate?.declaredName === String(line.name||'').trim() ? candidate : null
+    return {...line,canonicalIngredientId:node?.canonicalIngredientId||'',ingredientReview:node||null}
+  })
+  return { ...published, ingredients, ingredientReview,
+    ...(approved.type === 'grocery' ? { foodFacts: {...published.foodFacts, ingredientReview} } : {}) }
 }
 
 // Public read model: only Super-Admin-approved packets, no private cost, stock,

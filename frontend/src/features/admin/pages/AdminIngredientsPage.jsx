@@ -1,3 +1,5 @@
+import IngredientMasterReviewPanel from "./IngredientMasterReviewPanel"
+import { useAuth } from "../../auth/context/AuthContext"
 import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   ArrowDown,
@@ -50,6 +52,7 @@ function getErrorMessage(error) {
 }
 
 export default function AdminIngredientsPage() {
+  const { currentUser, superAdminEnabled } = useAuth()
   const [records, setRecords] = useState([])
   const [pagination, setPagination] = useState(null)
   const [searchInput, setSearchInput] = useState('')
@@ -181,6 +184,7 @@ export default function AdminIngredientsPage() {
           </div>
         </section>
 
+        {superAdminEnabled && <IngredientMasterReviewPanel currentUserId={currentUser?.id || currentUser?._id} onMasterChanged={refresh} />}
         <section className="ing-directory" ref={directoryRef} aria-label="Ingredient directory">
           <header className="ing-directory-header">
             <div>
