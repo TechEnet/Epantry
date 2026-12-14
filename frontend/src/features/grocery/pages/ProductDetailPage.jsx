@@ -1939,6 +1939,79 @@ export default function ProductDetailPage() {
             padding-top:clamp(28px,3vw,42px);
           }
         }
+
+        /* Mobile product detail: title / gallery / details below the existing navbar.
+           Keep one instance of all interactive controls; allow content to grow. */
+        @media (max-width:639px) {
+          .ep-product-hero {
+            --ep-mobile-product-fold:calc(100svh - 61px);
+            display:flex;
+            flex-direction:column;
+            align-items:stretch;
+            min-height:var(--ep-mobile-product-fold);
+            reading-flow:flex-visual;
+          }
+          .ep-product-hero .ep-hero-information { display:contents; }
+          .ep-product-hero .ep-hero-title-row {
+            order:0;
+            flex:none;
+            align-items:center;
+            min-height:calc(10svh - 6.1px);
+            margin:0;
+            padding:8px 14px;
+          }
+          .ep-product-hero .ep-hero-title {
+            font-size:clamp(22px,5.9vw,27px) !important;
+            line-height:1.15 !important;
+            font-weight:600 !important;
+            margin:0;
+          }
+          .ep-product-hero .ep-hero-title-row > [role="img"] { margin-top:0; }
+          .ep-product-hero .ep-hero-variant { order:1; margin:0; padding:0 14px 8px; overflow-wrap:anywhere; }
+          .ep-product-hero .ep-hero-media {
+            order:2;
+            flex:none;
+            display:flex;
+            flex-direction:column;
+            height:clamp(160px,calc(40svh - 24.4px),340px);
+            min-width:0;
+          }
+          .ep-product-hero .ep-hero-photo { flex:1 1 0; min-height:0; height:auto; }
+          .ep-product-hero .ep-hero-photo img { object-fit:contain; }
+          .ep-product-hero .ep-hero-photo > button[aria-label] { width:36px; height:36px; }
+          .ep-product-hero .ep-hero-photo > button:last-child { min-height:36px; bottom:6px; right:8px; }
+          .ep-product-hero .ep-hero-photo > span { bottom:8px; left:8px; }
+          .ep-product-hero .ep-hero-thumbnails { flex:none; padding:4px 10px; gap:6px; }
+          .ep-product-hero .ep-hero-thumbnails > button { width:42px; height:42px; }
+          .ep-product-hero .ep-hero-brand-row { order:3; flex:none; margin:0 14px; padding-top:5px; }
+          .ep-product-hero .ep-hero-brand-row > div { overflow-wrap:anywhere; }
+          .ep-product-hero .ep-hero-origin { order:4; flex:none; align-self:flex-start; margin:0 14px 4px; min-height:30px; }
+          .ep-product-hero .ep-hero-disclosures {
+            order:5;
+            flex:1 0 auto;
+            display:flex;
+            flex-direction:column;
+            margin:0 14px;
+          }
+          .ep-product-hero .ep-hero-disclosure { flex:1 0 auto; }
+          .ep-product-hero .ep-hero-disclosure > summary { min-height:44px; padding:8px 2px; }
+          .ep-product-hero .ep-hero-disclosures:not(:has(> details[open])) > details { display:flex; flex-direction:column; }
+          .ep-product-hero .ep-hero-disclosures:not(:has(> details[open])) > details > summary { flex:1; }
+          .ep-product-hero .ep-hero-delivery { order:6; flex:none; margin:0; padding:10px 14px 12px; min-width:0; }
+          .ep-product-hero .ep-delivery-form { padding-top:6px; }
+          .ep-product-hero .ep-delivery-title { font-size:19px !important; }
+          .ep-product-hero .ep-delivery-controls { grid-template-columns:minmax(0,1fr) auto; }
+          .ep-product-hero .ep-delivery-controls input { font-size:16px; padding-left:32px; padding-right:6px; }
+          .ep-product-hero .ep-delivery-controls input::placeholder { font-size:12.5px; }
+          .ep-product-hero .ep-delivery-controls > div > svg { left:10px; }
+          .ep-product-hero .ep-delivery-controls > button { padding-inline:10px; font-size:13px; white-space:nowrap; }
+        }
+        @media (max-width:639px) and (max-height:740px) {
+          .ep-product-hero .ep-hero-media { height:clamp(150px,calc(100svh - 498px),calc(40svh - 24.4px)); }
+        }
+        @media (max-width:359px) {
+          .ep-product-hero .ep-delivery-controls { grid-template-columns:minmax(0,1fr); }
+        }
       `}</style>
       <section className="ep-product-hero relative min-w-0 border-b border-[#E2E5DE]">
         <div className="ep-hero-media">
@@ -1969,12 +2042,12 @@ export default function ProductDetailPage() {
               </>
             ) : <div className="grid h-full place-content-center justify-items-center gap-2 text-[#536B64]"><Package size={48} /><span>Product image not available</span></div>}
           </div>
-          {imageCount > 1 && <div className="flex items-center gap-2 overflow-x-auto px-3 py-2" role="group" aria-label="Select product photos">
+          {imageCount > 1 && <div className="ep-hero-thumbnails flex items-center gap-2 overflow-x-auto px-3 py-2" role="group" aria-label="Select product photos">
             {productImages.map((image,index) => <button key={`${image.url}-${index}`} type="button" onClick={() => selectPhoto(index)} aria-pressed={index === activeProductPhoto} aria-label={`Show product photo ${index+1}`} className={`focus-ring size-14 shrink-0 overflow-hidden rounded-md border bg-white ${index===activeProductPhoto ? "border-[#C56C42] ring-1 ring-[#C56C42]" : "border-[#D7DDCF]"}`}><img {...publicImageProps(image.url,{ widths:[160,320],sizes:"56px" })} alt={image.alt || product.displayName} className="h-full w-full object-contain" /></button>)}
           </div>}
         </div>
         <div className="ep-hero-information">
-          <div className="flex items-center justify-between gap-3">
+          <div className="ep-hero-brand-row flex items-center justify-between gap-3">
             <div className="flex min-w-0 items-center gap-2 text-sm font-medium text-[#173F35]"><span className="h-[2px] w-6 shrink-0 bg-[#C56C42]" aria-hidden="true" />{visibleProductBrand(product) || "EPANTRY grocery"}</div>
             <details className="relative shrink-0" onKeyDown={(event) => { if(event.key === "Escape") { event.currentTarget.open = false; event.currentTarget.querySelector("summary")?.focus(); } }}>
               <summary aria-label="Product listing information" className="ep-report-summary focus-ring grid size-7 cursor-pointer list-none place-items-center rounded-full text-[#536B64] hover:bg-[#E4EBDF]"><Info size={17} strokeWidth={1.5} /></summary>
@@ -1985,12 +2058,12 @@ export default function ProductDetailPage() {
               </div>
             </details>
           </div>
-          <div className="mt-3 flex items-start gap-3">
+          <div className="ep-hero-title-row mt-3 flex items-start gap-3">
             <h1 className="ep-hero-title min-w-0 flex-1 text-[#173F35]">{product.displayName}</h1>
             {heroDiet && <span role="img" aria-label={heroDiet === "veg" ? "Vegetarian" : "Non-vegetarian"} className="mt-1 grid size-6 shrink-0 place-items-center border-2 bg-white" style={{borderColor:heroDiet === "veg" ? "#16803D" : "#8B3F27"}}>{heroDiet === "veg" ? <span className="size-3 rounded-full bg-[#16803D]" /> : <span className="h-0 w-0 border-x-[6px] border-b-[10px] border-x-transparent border-b-[#8B3F27]" />}</span>}
           </div>
-          {product.variant?.name && product.variant.name !== product.displayName && <p className="mt-2 text-base font-medium text-[#536B64]">{product.variant.name}</p>}
-          {product.countryOfOrigin && <button type="button" onClick={() => setCountryPanelOpen(true)} className="focus-ring mt-4 inline-flex items-center gap-2 text-sm font-medium text-[#173F35] hover:underline underline-offset-4"><span aria-hidden="true">{countryMeta.flag}</span> Origin: {product.countryOfOrigin} <ArrowRight size={15} /></button>}
+          {product.variant?.name && product.variant.name !== product.displayName && <p className="ep-hero-variant mt-2 text-base font-medium text-[#536B64]">{product.variant.name}</p>}
+          {product.countryOfOrigin && <button type="button" onClick={() => setCountryPanelOpen(true)} className="ep-hero-origin focus-ring mt-4 inline-flex items-center gap-2 text-sm font-medium text-[#173F35] hover:underline underline-offset-4"><span aria-hidden="true">{countryMeta.flag}</span> Origin: {product.countryOfOrigin} <ArrowRight size={15} /></button>}
           <div className="ep-hero-disclosures">
             <details className="ep-hero-disclosure ep-hero-description"><summary className="focus-ring">Product description <ChevronDown size={16} aria-hidden="true" /></summary><div>
 <p className="ep-description-copy whitespace-pre-line">{description || "No product description available."}</p>
@@ -2279,9 +2352,25 @@ export default function ProductDetailPage() {
               #ep-product-facts { margin-top:22px; }
               #ep-product-facts .ep-info-header { padding:15px 14px; gap:10px; }
               #ep-product-facts .ep-info-index { padding-right:10px; }
-              #ep-product-facts .ep-info-group { padding:14px 14px 4px; }
-              #ep-product-facts .ep-info-list { column-gap:14px; }
-              #ep-product-facts .ep-info-field { padding:10px 0; }
+              #ep-product-facts .ep-info-group { padding:0; }
+              #ep-product-facts .ep-info-group + .ep-info-group { border-top:0; margin-top:14px; }
+              #ep-product-facts .ep-info-group-title {
+                gap:9px; padding:11px 14px; background:#E3E7E1;
+                border-block:1px solid #D2DAD0; font-size:17px !important;
+                line-height:1.4 !important; font-weight:650; letter-spacing:-.015em; color:#173F35;
+              }
+              #ep-product-facts .ep-info-group-title svg { color:#38544A; }
+              #ep-product-facts .ep-info-list { grid-template-columns:minmax(0,1fr); column-gap:0; padding:2px 14px 0; }
+              #ep-product-facts .ep-info-field {
+                display:grid; grid-template-columns:minmax(0, 38fr) minmax(0, 62fr);
+                align-items:start; gap:12px; padding:8px 0;
+              }
+              #ep-product-facts .ep-info-field:nth-last-child(2) { border-bottom:1px solid #D7DDCF; }
+              #ep-product-facts .ep-info-field:last-child { border-bottom:0; }
+              #ep-product-facts .ep-info-field dt { font-size:13px; line-height:1.5; overflow-wrap:anywhere; }
+              #ep-product-facts .ep-info-field dd { margin:0; font-size:14px; line-height:1.5; font-weight:600; text-align:left; }
+              #ep-product-facts .ep-info-field dd .ep-info-origin { min-height:24px; }
+              #ep-product-facts .ep-info-barcode { min-width:0; max-width:100%; }
             }
           `}</style>
           <header className="ep-info-header">
