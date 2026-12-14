@@ -97,13 +97,12 @@ function IngredientHoverPreview({node,reference,listingId,name}) {
   const canLookup=!hasLocal&&!node?.canonicalIngredientId&&!blocked&&Boolean(safeReference&&safeReference.length<=100&&!/[\\?#\u0000-\u001f\u007f]/.test(safeReference))
   const [remote,setRemote]=useState(null), [loaded,setLoaded]=useState(false)
   const [open,setOpen]=useState(false), [position,setPosition]=useState(null)
-  const lookupMarker=useRef(null), anchor=useRef(null), panel=useRef(null), closeButton=useRef(null), openTimer=useRef(null), alive=useRef(true), request=useRef(0), pending=useRef(false)
+  const lookupMarker=useRef(null), anchor=useRef(null), panel=useRef(null), closeButton=useRef(null), alive=useRef(true), request=useRef(0), pending=useRef(false)
   const panelId=useId()
   const content=hasLocal?node:canLookup?remote:null
   const visible=hasCompositionData(content)
   const eligible=visible
   function dismiss(focus=false){
-    clearTimeout(openTimer.current)
     if(activeIngredientPreview===panelId)activeIngredientPreview=null
     setOpen(false)
     if(focus)anchor.current?.focus({preventScroll:true})
@@ -138,7 +137,7 @@ function IngredientHoverPreview({node,reference,listingId,name}) {
     }catch{if(alive.current&&seq===request.current)setLoaded(false)}
     finally{if(alive.current&&seq===request.current){pending.current=false}}
   }
-  useEffect(()=>{alive.current=true;return()=>{alive.current=false;request.current++;pending.current=false;clearTimeout(openTimer.current);if(activeIngredientPreview===panelId)activeIngredientPreview=null}},[])
+  useEffect(()=>{alive.current=true;return()=>{alive.current=false;request.current++;pending.current=false;if(activeIngredientPreview===panelId)activeIngredientPreview=null}},[])
   useEffect(()=>{
     if(!canLookup||loaded)return
     const identity=lookupMarker.current?.closest('.epantry-prep-identity')
@@ -155,15 +154,6 @@ function IngredientHoverPreview({node,reference,listingId,name}) {
     }else discover()
     return()=>{observer?.disconnect();identity.removeEventListener('pointerenter',enter);identity.removeEventListener('focusin',enter)}
   },[canLookup,safeReference,listingId,loaded])
-  useEffect(()=>{
-    const identity=anchor.current?.closest('.epantry-prep-identity');if(!identity||!eligible)return
-    const enter=e=>{if(e.pointerType==='touch')return;clearTimeout(openTimer.current);openTimer.current=setTimeout(reveal,160)}
-    // Leaving before the hover delay cancels opening, never closes an open preview.
-    const leave=()=>clearTimeout(openTimer.current)
-    identity.addEventListener('pointerenter',enter);identity.addEventListener('pointerleave',leave)
-    if(remote&&loaded&&window.matchMedia('(hover: hover) and (pointer: fine)').matches&&identity.matches(':hover'))openTimer.current=setTimeout(reveal,160)
-    return()=>{identity.removeEventListener('pointerenter',enter);identity.removeEventListener('pointerleave',leave);clearTimeout(openTimer.current)}
-  },[eligible,node,reference,loaded,visible,panelId])
   useEffect(()=>{
     if(!open)return
     let frame=0
