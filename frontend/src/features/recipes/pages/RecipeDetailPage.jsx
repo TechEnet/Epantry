@@ -2466,7 +2466,6 @@ export default function RecipeDetailPage() {
         servings,
       )
 
-  const recipeDietaryBadge = resolveRecipeDietaryBadge(detailsFoodIntelligence)
   // Use the same current-recipe evidence / public Host declaration as the hero food facts.
   const heroDietaryBadge = getRecipeSheetFacts(
     recipe.id && detailsFoodIntelligenceRecord?.recipeVersionId === recipe.id ? detailsFoodIntelligence : null,
@@ -6823,11 +6822,166 @@ export default function RecipeDetailPage() {
         .epantry-recipe-detail .epantry-prep-disclosure[open] #recipe-ingredients-section .epantry-prep-scroll::-webkit-scrollbar-thumb { border-color: #F8EEE8; }
       `}</style>
 
+      <style>{`
+        /* Mobile only: 10% title / 40% media / 50% recipe details.
+           Navbar is outside the hero; the existing mobile header is 61px.
+           Content may grow beyond the target proportions rather than clip. */
+        .epantry-recipe-detail .epantry-recipe-mobile-title { display: none; }
+        @media (max-width: 639px) {
+          .epantry-recipe-detail .epantry-recipe-hero-grid {
+            display: grid !important;
+            grid-template-columns: minmax(0, 1fr) !important;
+            grid-template-rows: auto auto auto !important;
+            min-height: calc(100svh - 61px) !important;
+            align-content: start;
+          }
+          .epantry-recipe-detail .epantry-recipe-mobile-title {
+            display: flex !important;
+            align-items: center;
+            justify-content: space-between;
+            gap: 12px;
+            min-width: 0;
+            min-height: calc(10svh - 6.1px);
+            box-sizing: border-box;
+            padding: 10px 16px;
+            background: #F7F6F2;
+          }
+          .epantry-recipe-detail .epantry-recipe-mobile-title h1 {
+            flex: 1 1 0;
+            min-width: 0;
+            margin: 0 !important;
+            font-size: clamp(22px, 5.9vw, 27px) !important;
+            font-weight: 700 !important;
+            line-height: 1.15 !important;
+            letter-spacing: -.035em !important;
+            color: #173F35 !important;
+            overflow-wrap: anywhere;
+          }
+          .epantry-recipe-detail .epantry-recipe-mobile-title .ep-hero-diet-mark {
+            --ep-diet-color: #16803D;
+            display: grid;
+            place-items: center;
+            box-sizing: border-box;
+            width: 22px;
+            height: 22px;
+            flex: 0 0 22px;
+            border: 2px solid var(--ep-diet-color);
+            border-radius: 2px;
+            background: #FFFFFF;
+          }
+          .epantry-recipe-detail .epantry-recipe-mobile-title .ep-hero-diet-mark--veg > span {
+            width: 10px;
+            height: 10px;
+            border-radius: 50%;
+            background: var(--ep-diet-color);
+          }
+          .epantry-recipe-detail .epantry-recipe-mobile-title .ep-hero-diet-mark--nonveg { --ep-diet-color: #9A4836; }
+          .epantry-recipe-detail .epantry-recipe-mobile-title .ep-hero-diet-mark--nonveg > span {
+            width: 0;
+            height: 0;
+            border-left: 6px solid transparent;
+            border-right: 6px solid transparent;
+            border-bottom: 11px solid var(--ep-diet-color);
+          }
+          .epantry-recipe-detail .epantry-recipe-hero-grid > .epantry-recipe-photo {
+            height: calc(40svh - 24.4px) !important;
+            min-height: 0 !important;
+            max-height: none !important;
+            width: 100%;
+            margin: 0 !important;
+          }
+          .epantry-recipe-detail .epantry-recipe-photo > img {
+            object-fit: cover;
+            object-position: center;
+          }
+          .epantry-recipe-detail .epantry-recipe-photo > div:last-child:not(.epantry-recipe-photo-caption) {
+            min-height: 0 !important;
+          }
+          .epantry-recipe-detail .epantry-recipe-photo > div:first-child {
+            top: 10px !important;
+            right: 12px !important;
+          }
+          .epantry-recipe-detail .epantry-recipe-photo-caption {
+            left: 12px;
+            bottom: 10px;
+          }
+          .epantry-recipe-detail .epantry-recipe-photo-caption span { padding: 5px 9px; }
+          .epantry-recipe-detail .epantry-recipe-mobile-info.epantry-hero-story {
+            display: flex !important;
+            flex-direction: column;
+            justify-content: space-between;
+            gap: 12px !important;
+            min-width: 0;
+            min-height: calc(50svh - 30.5px);
+            height: auto !important;
+            max-height: none !important;
+            box-sizing: border-box;
+            padding: 10px 16px 14px !important;
+            overflow: visible !important;
+          }
+          .epantry-recipe-detail .epantry-recipe-mobile-info.epantry-hero-story .epantry-recipe-metrics {
+            flex: 0 0 auto;
+            margin: 0 !important;
+            border-top: 0;
+            gap: 0 10px !important;
+          }
+          .epantry-recipe-detail .epantry-recipe-mobile-info.epantry-hero-story .epantry-recipe-metric {
+            padding: 7px 0 !important;
+          }
+          .epantry-recipe-detail .epantry-recipe-mobile-info.epantry-hero-story .epantry-recipe-metric p:last-child {
+            margin-top: 3px !important;
+          }
+          .epantry-recipe-detail .epantry-recipe-mobile-info.epantry-hero-story .ep-hero-food-facts {
+            flex: 1 0 auto;
+            margin: 0 !important;
+            gap: 0;
+            border-top: 1px solid #D7DDCF;
+            grid-auto-rows: minmax(min-content, 1fr);
+          }
+          .epantry-recipe-detail .epantry-recipe-mobile-info .ep-hero-food-facts > details {
+            border: 0;
+            border-bottom: 1px solid #D7DDCF;
+            border-radius: 0;
+            background: transparent;
+          }
+          .epantry-recipe-detail .epantry-recipe-mobile-info .ep-hero-food-facts > details > summary {
+            min-height: 44px;
+            height: 100%;
+            box-sizing: border-box;
+            padding: 8px 2px;
+            border-radius: 0;
+            background: transparent;
+          }
+          .epantry-recipe-detail .epantry-recipe-mobile-info .ep-hero-food-facts > details[open] > summary {
+            height: auto;
+            background: #E9EDE2;
+          }
+          .epantry-recipe-detail .epantry-recipe-mobile-info .ep-hero-food-facts:has(> details[open]) {
+            grid-auto-rows: auto;
+          }
+          .epantry-recipe-detail .epantry-recipe-mobile-info > a:last-child { margin-top: 0 !important; }
+        }
+      `}</style>
+
       <div className="page-shell pb-10 sm:pb-16">
 
         <div className="epantry-recipe-hero overflow-hidden rounded-[16px] border border-[#DCE0CF] bg-[#F7F6F2]">
 
           <div className="epantry-recipe-hero-grid grid gap-0 lg:grid-cols-[minmax(0,1.16fr)_minmax(0,0.84fr)]">
+
+            <div className="epantry-recipe-mobile-title sm:hidden">
+              <h1>{dish.name || recipe.title}</h1>
+              {heroDietaryBadge ? (
+                <span
+                  role="img"
+                  aria-label={heroDietaryBadge.kind === 'veg' ? 'Vegetarian' : 'Non-vegetarian'}
+                  title={heroDietaryBadge.label}
+                  className={`ep-hero-diet-mark ep-hero-diet-mark--${heroDietaryBadge.kind}`}
+                >
+                  <span aria-hidden="true" />
+                </span>
+              ) : null}
+            </div>
 
             <div className="epantry-recipe-photo relative h-[38svh] min-h-[290px] overflow-hidden bg-[#DCE0CF] sm:m-4 sm:h-[480px] sm:rounded-[12px] lg:m-5 lg:mr-0 lg:h-[540px]">
 
@@ -6920,29 +7074,6 @@ export default function RecipeDetailPage() {
             </div>
 
             <div className="epantry-recipe-mobile-info epantry-hero-story px-5 pb-6 pt-5 sm:hidden">
-
-              <p className="recipe-edition-eyebrow mb-3">
-                {dish.cuisine || 'EPANTRY Recipe'}
-              </p>
-              <div className="flex items-start justify-between gap-3">
-                <h1 className="min-w-0 text-[36px] font-semibold leading-[1.15] tracking-[-0.045em] text-[#202421]">
-                  {dish.name || recipe.title}
-                </h1>
-
-                {recipeDietaryBadge ? (
-                  <span
-                    className={[
-                      'mt-0.5 shrink-0 rounded-full border px-2.5 py-1 text-[13px] font-semibold uppercase tracking-[0.08em]',
-                      recipeDietaryBadge.kind === 'veg'
-                        ? 'border-lime-200 bg-lime-100 text-lime-900'
-                        : 'border-rose-200 bg-rose-100 text-rose-900',
-                    ].join(' ')}
-                  >
-                    {recipeDietaryBadge.label}
-                  </span>
-                ) : null}
-              </div>
-
 
               <div className="epantry-recipe-metrics mt-5 grid grid-cols-3 gap-x-3 gap-y-2">
                 {[
